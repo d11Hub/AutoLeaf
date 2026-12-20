@@ -1,0 +1,28 @@
+\section{Models and evaluation}
+
+\subsection{Paired feature sets}
+
+We train each model twice on the same observations. The first fit receives only the two coordinates. The second fit also receives the binary cue. Comparing these fits within a seed controls for the particular arrangement of training points and the difficulty of the test sample.
+
+Logistic regression uses standardized inputs and an intercept. The scaling parameters are estimated on the training set. We use an L2 penalty with inverse regularization strength $C=1$ and allow up to 1,000 solver iterations. In this model, changing the cue shifts the intercept conditional on the coordinates.
+
+Each random forest contains 120 trees. We require at least five training observations in each leaf and use the default square-root rule for the number of features considered at each split. A tree can split on the cue early and then learn different geometric regions in its branches.
+
+\subsection{Two views of prediction error}
+
+Accuracy counts the fraction of correct class decisions at a fixed probability threshold of 0.5. Ties are assigned to class zero. An observation assigned probability 0.51 and another assigned probability 0.99 contribute equally when both are classified correctly.
+
+To retain information about confidence, we also report the Brier score. For predicted positive-class probabilities $p_i$ and binary labels $Y_i$, the score is
+
+\begin{equation}
+B = \frac{1}{n}\sum_{i=1}^{n}(p_i-Y_i)^2.
+\label{eq:brier}
+\end{equation}
+
+A smaller value indicates lower squared probability error. This metric reflects both discrimination and calibration. We therefore avoid attributing a change in the score to calibration alone.
+
+\subsection{Comparisons across environments}
+
+We summarize each model by its mean over ten seeds and report sample standard deviations where indicated. For the shift penalty, we first subtract reversed-environment accuracy from matched-environment accuracy within each seed. We then average those paired differences.
+
+The nine environments share observations. Treating them as independent replications would overstate the amount of evidence. We use the curves to describe sensitivity to the intervention and reserve the seed as the unit of replication.

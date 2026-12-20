@@ -1,0 +1,35 @@
+\section{Subgroups and ablation}
+
+\subsection{Which observations become difficult?}
+
+We partition the test cases at $q=0.50$ according to whether the cue agrees with the true label. This comparison holds the fitted model fixed. The two groups receive the same type of geometric signal in expectation, so an accuracy gap measures sensitivity to the cue in this experiment.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.82\linewidth]{figures/subgroups.pdf}
+\caption{Mean accuracy conditional on cue agreement at test agreement 0.50. A longer connecting line indicates a larger performance gap. Nearly coincident points appear as a single marker.}
+\label{fig:groups}
+\end{figure}
+
+Logistic regression with the cue classifies 98.07\% of agreeing cases correctly but only 58.86\% of conflicting cases. The corresponding forest accuracies are 98.80\% and 82.89\%. The larger gap for the linear classifier helps explain its steeper response in Figure~\ref{fig:curves}.
+
+\subsection{Varying training agreement}
+
+We refit the cue-aware models after lowering training agreement. For each seed, this intervention preserves all coordinates and labels. Only the cue assignments change. Table~\ref{tab:ablation} compares performance at the two ends of the test range.
+
+\begin{table}[ht]
+\centering
+\caption{Accuracy of cue-aware models after changing training agreement. Column suffixes denote test agreement.}
+\label{tab:ablation}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Training agreement & Logistic 0.1 & Logistic 0.9 & Forest 0.1 & Forest 0.9 \\
+\midrule
+0.50 & 0.8648 & 0.8671 & 0.9540 & 0.9534 \\
+0.70 & 0.7952 & 0.9134 & 0.9285 & 0.9674 \\
+0.90 & 0.6277 & 0.9433 & 0.8446 & 0.9731 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+When the training cue carries little information, the difference between test environments nearly disappears. Intermediate training agreement produces intermediate sensitivity for both models.

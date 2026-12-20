@@ -1,0 +1,32 @@
+\section{Results under correlation shift}
+
+The forest with the cue achieves the highest accuracy in the matched environment. Its advantage over the coordinate-only forest is 1.80 percentage points. With the cue randomized, the ranking changes. The coordinate-only forest now leads by 4.68 percentage points.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.94\linewidth]{figures/curves.pdf}
+\caption{Performance across nine test environments. Lines show means and bands span one sample standard deviation across ten seeds. Models are held fixed along each curve.}
+\label{fig:curves}
+\end{figure}
+
+\begin{table}[ht]
+\centering
+\caption{Mean accuracy and Brier score for selected test environments. Higher accuracy and lower Brier scores indicate better predictions.}
+\label{tab:performance}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Model & Acc. 0.1 & Acc. 0.5 & Acc. 0.9 & Brier 0.1 & Brier 0.5 & Brier 0.9 \\
+\midrule
+Logistic & 0.8658 & 0.8658 & 0.8658 & 0.0938 & 0.0938 & 0.0938 \\
+Logistic + cue & 0.6277 & 0.7845 & 0.9433 & 0.2741 & 0.1591 & 0.0435 \\
+Forest & 0.9551 & 0.9551 & 0.9551 & 0.0345 & 0.0345 & 0.0345 \\
+Forest + cue & 0.8446 & 0.9083 & 0.9731 & 0.1188 & 0.0709 & 0.0220 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{How large is the penalty?}
+
+The mean paired loss under reversal is 31.56 percentage points for logistic regression with the cue and 12.85 points for the forest with the cue. The corresponding standard deviations are 2.19 and 2.52 points. With only the coordinates, the predictions are identical across environments, as expected from the paired design.
+
+The Brier score for logistic regression with the cue rises from 0.0435 to 0.2741. Under reversal, even the constant probability forecast of 0.5, with a Brier score of 0.25 for binary labels, has lower squared error than this fitted model.

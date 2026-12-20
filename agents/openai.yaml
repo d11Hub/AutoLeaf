@@ -1,0 +1,4 @@
+interface:
+  display_name: "AutoLeaf"
+  short_description: "在 PDF 上批注、跳转双语对照并在当前对话修订完整 LaTeX 项目"
+  default_prompt: "使用 $autoleaf 打开我的 LaTeX 项目，按选中批注在当前对话修订，并提交可审核的建议稿。"

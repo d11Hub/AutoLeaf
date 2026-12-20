@@ -1,0 +1,12 @@
+* text=auto
+# The bundled translations are keyed by the exact bytes of the demo files.
+demo-ml/** -text
+*.cmd text eol=crlf
+*.png binary
+*.pdf binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.pfb binary
+*.wasm binary
+*.bcmap binary

@@ -1,0 +1,45 @@
+\documentclass[11pt]{article}
+\usepackage[paperwidth=184mm,paperheight=263mm,top=23mm,bottom=21mm,left=20mm,right=20mm,headheight=14pt]{geometry}
+\usepackage{amsmath,graphicx,booktabs,xcolor,fancyhdr,titlesec,caption}
+\usepackage{newtxtext}
+\usepackage{newtxmath}
+\definecolor{pine}{HTML}{006D61}
+\definecolor{ink}{HTML}{192D38}
+\definecolor{slate}{HTML}{586D76}
+\pagestyle{fancy}\fancyhf{}
+\fancyhead[L]{\sffamily\bfseries\footnotesize\color{pine}MACHINE LEARNING \quad / \quad ROBUSTNESS}
+\fancyhead[R]{\sffamily\footnotesize\color{slate}Synthetic experiment \quad $\cdot$ \quad AutoLeaf}
+\fancyfoot[L]{\sffamily\footnotesize\color{slate}Correlation shift in binary classification}
+\fancyfoot[R]{\sffamily\bfseries\color{pine}\thepage}
+\renewcommand{\headrule}{\color{pine}\hrule height 0.9pt}
+\titleformat{\section}{\color{pine}\bfseries\Large}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\color{ink}\bfseries\large}{\thesubsection}{0.6em}{}
+\titlespacing*{\section}{0pt}{10pt}{5pt}
+\titlespacing*{\subsection}{0pt}{8pt}{2pt}
+\captionsetup{font={small,color=slate},labelfont={bf,color=pine},justification=raggedright,singlelinecheck=false,skip=5pt}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\setlength{\intextsep}{10pt}
+\renewcommand{\arraystretch}{1.18}
+\linespread{1.07}
+\raggedbottom
+\renewenvironment{abstract}{\par{\sffamily\bfseries\color{pine}Abstract}\par\small}{\par}
+\makeatletter
+\renewcommand{\maketitle}{{\raggedright\fontsize{23}{25}\selectfont\bfseries\@title\par}\vspace{1mm}}
+\makeatother
+\title{When a Shortcut Fails: Classifier Robustness Under Correlation Shift}
+\AtBeginDocument{\color{ink}}
+\begin{document}
+\maketitle
+\input{sections/overview}
+\clearpage
+\input{sections/design}
+\clearpage
+\input{sections/models}
+\clearpage
+\input{sections/results}
+\clearpage
+\input{sections/ablation}
+\clearpage
+\input{sections/discussion}
+\end{document}

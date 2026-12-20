@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <title>AutoLeaf · 论文审阅</title>
+    <link rel="stylesheet" href="/tex/katex/katex.min.css" />
+    <link rel="stylesheet" href="/tex/latex.css" />
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <span class="logo" data-icon="Leaf"></span>
+        <div>AutoLeaf<small>Vibe LaTeX Is All You Need.</small></div>
+      </div>
+      <nav>
+        <button data-icon="FileText" id="pdfTab" onclick="showTab('pdf')">
+          PDF 审阅
+        </button>
+        <button data-icon="Languages" id="dualTab" onclick="showTab('dual')">
+          双语对照
+        </button>
+        <button
+          data-icon="GitCompareArrows"
+          id="reviewTab"
+          onclick="showTab('review')"
+        >
+          修订审阅
+        </button>
+      </nav>
+      <div class="tools">
+        <button onclick="historyPanel()" data-icon="FileText">
+          项目与版本
+        </button>
+      </div>
+    </header>
+    <div id="alert" hidden></div>
+    <div class="bar">
+      <button
+        id="toggleLeft"
+        data-icon="PanelLeft"
+        title="章节目录"
+        onclick="side('left')"
+      ></button>
+      <button class="project" onclick="historyPanel()">
+        <strong id="name"></strong><small id="version"></small
+        ><span data-icon="ChevronDown"></span>
+      </button>
+      <div class="row" id="pageTools">
+        <button
+          title="上一页"
+          data-icon="ChevronLeft"
+          onclick="turn(-1)"
+        ></button>
+        <span
+          ><input
+            id="pageno"
+            type="number"
+            min="1"
+            onchange="turn(0, this.value)"
+          />
+          / <span id="pages">–</span></span
+        >
+        <button
+          title="下一页"
+          data-icon="ChevronRight"
+          onclick="turn(1)"
+        ></button
+        ><i></i>
+        <button title="缩小" data-icon="Minus" onclick="zoom(-1)"></button
+        ><button id="zoom" title="适合宽度" onclick="zoom(0)">100%</button>
+        <button title="放大" data-icon="Plus" onclick="zoom(1)"></button><i></i>
+        <button id="draw" data-icon="Scan" onclick="draw()">框选批注</button>
+      </div>
+      <div class="row" id="dualTools" hidden>
+        <button id="backSource" onclick="returnSource()" hidden>
+          返回 PDF 原文</button
+        ><button data-icon="ArrowLeftRight" onclick="swap()">交换语言</button>
+        <button title="减小字号" onclick="font(-1)">A−</button
+        ><button title="增大字号" onclick="font(1)">A+</button>
+        <button data-icon="BookMarked" onclick="glossary()">
+          术语库 <b id="termCount"></b>
+        </button>
+        <button class="primary" data-icon="Languages" onclick="translateRows()">
+          复制翻译指令
+        </button>
+      </div>
+      <div class="row" id="compareTools" hidden></div>
+      <div id="rightTools" class="row">
+        <label class="find"
+          ><span data-icon="Search"></span
+          ><input placeholder="搜索 PDF" id="query"
+        /></label>
+        <button
+          onclick="immerse()"
+          data-icon="Maximize2"
+          title="沉浸阅读"
+        ></button>
+        <button
+          onclick="side('right')"
+          data-icon="PanelRight"
+          title="批注面板"
+        ></button>
+      </div>
+    </div>
+    <main id="workspace">
+      <aside id="left">
+        <div class="cap">
+          <strong>章节目录</strong
+          ><button
+            data-icon="PanelLeft"
+            title="收起目录"
+            onclick="side('left')"
+          ></button>
+        </div>
+        <div id="outline"></div>
+      </aside>
+      <section id="pdf">
+        <div id="tex-frame"><div id="tex-page"></div></div>
+      </section>
+      <aside id="right"></aside>
+      <section id="dual" hidden></section>
+      <section id="review" hidden></section>
+    </main>
+    <footer>
+      <span id="compile"></span><span id="saved"></span>
+      <div class="fill"></div>
+      <span class="muted">AutoLeaf 1.3</span><i></i><span id="summary"></span>
+    </footer>
+    <dialog id="modal">
+      <div id="modalHead"></div>
+      <article id="content"></article>
+      <div id="actions"></div>
+    </dialog>
+    <div id="toast" hidden></div>
+    <script src="/tex/katex/katex.min.js"></script>
+    <script src="/tex/icons.js"></script>
+    <script src="/tex/app.js"></script>
+    <script src="/tex/latex.js"></script>
+    <script src="/tex/review.js"></script>
+  </body>
+</html>

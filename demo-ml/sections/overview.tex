@@ -1,0 +1,14 @@
+\begin{abstract}
+A classifier can improve on a held-out test set by exploiting a feature that will become unreliable after deployment. We study this trade-off in a two-moons experiment with a binary cue whose agreement with the label can be controlled independently of the geometry. We fit logistic regression and random forests on 1,600 observations per run, then evaluate each fit on 4,000 paired test cases across nine environments. Over ten runs, adding the cue raises mean random forest accuracy from 95.51\% to 97.31\% in the matched environment. When the cue reverses, accuracy falls to 84.46\%. A model trained on the two coordinates alone retains its accuracy throughout. The experiment isolates the cost of a particular shortcut and provides a reproducible test for feature selection under uncertainty.
+\end{abstract}
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.96\linewidth]{figures/boundaries.pdf}
+\caption{Decision boundaries for the same training sample. Points show the two classes. The dark contour marks predicted probability 0.5. Panels B and C hold the cue fixed while varying both coordinates.}
+\label{fig:boundary}
+\end{figure}
+\section{Introduction}
+
+Suppose a camera records most examples of one class against a blue background. A random split reproduces the association in both training and evaluation. The resulting score tells us how well the model uses the available information, but gives little indication of what will happen when the camera moves.
+
+We replace the background with a single synthetic bit. This lets us ask a precise question. How much accuracy does the bit buy when the association persists, and how much does it cost when the association reverses? Figure~\ref{fig:boundary} illustrates why the answer can depend on the classifier.

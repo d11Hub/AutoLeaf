@@ -1,0 +1,38 @@
+\section{Experimental design}
+
+\subsection{A stable geometric signal}
+
+Each observation has two coordinates and a binary label. We sample two interleaving half circles with equal class sizes. Independent Gaussian noise with standard deviation 0.22 is added to each coordinate. The curved separation makes a linear boundary imperfect, while the overlap near the ends of the arcs leaves some ambiguity even for a flexible classifier.
+
+Let $Y_i$ denote the class of observation $i$. Independently of the coordinates, draw a uniform random number $U_i$ between zero and one. We define a binary cue $C_i(q)$ whose agreement probability with the label is $q$.
+
+\begin{equation}
+C_i(q) = \begin{cases} Y_i, & U_i < q, \\ 1-Y_i, & U_i \ge q. \end{cases}
+\label{eq:cue}
+\end{equation}
+
+For a given seed, we reuse the same test coordinates, labels and uniform draws. Increasing $q$ switches a nested subset of cues into agreement. Predictions from a model that ignores the cue must therefore stay constant. This gives us a direct implementation check.
+
+\begin{table}[ht]
+\centering
+\caption{Sampling protocol. Each repetition uses independent training and test samples.}
+\label{tab:protocol}
+\begin{tabular}{@{}ll@{}}
+\toprule
+Design choice & Value \\
+\midrule
+Training observations & 1,600 per seed \\
+Test observations & 4,000 per seed \\
+Training agreement & 0.90 in the main experiment \\
+Test agreement & 0.10 to 0.90 in steps of 0.10 \\
+Independent repetitions & 10 \\
+Coordinate noise & 0.22 per dimension \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{What the cue represents}
+
+The cue is generated from a known label solely to construct a controlled benchmark. In an application, the outcome would be unknown at prediction time. The intended analogue is a recorded attribute such as acquisition site or device type whose association with the outcome changes across settings.
+
+At $q=0.50$ the cue is uninformative in expectation. At $q=0.10$ its direction is reversed relative to training. These two settings separate the effect of losing a useful signal from the additional cost of receiving systematically misleading information.

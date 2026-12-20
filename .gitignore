@@ -1,0 +1,21 @@
+# Local sessions contain project copies, review comments and translation caches.
+/work/
+**/__pycache__/
+*.py[cod]
+.venv/
+.env
+.env.*
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.aux
+*.log
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+*.xdv
+*.blg
+*.out
+*.toc
+/demo-ml/main.pdf

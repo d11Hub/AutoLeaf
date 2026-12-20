@@ -1,0 +1,28 @@
+\section{Discussion}
+
+\subsection{A feature selection decision}
+
+A team choosing a model from a single matched validation set would select the forest with the cue. A team maximizing the lowest mean accuracy across the nine test environments would select the forest without it. Both decisions follow from the same measurements. Their disagreement reflects the deployment criterion.
+
+Consider a deployment mixture with a fraction $w$ of cases from the matched environment and the remaining cases from the reversed environment. Using the two endpoint means, the expected accuracy of the cue-aware forest is approximately
+
+\begin{equation}
+A(w) = 0.9731w + 0.8446(1-w).
+\label{eq:mix}
+\end{equation}
+
+Equating this expression to 0.9551 gives a break-even fraction of about 0.86. In this two-environment example, approximately 86\% of the cases must come from the matched environment for the extra feature to pay off in average accuracy. That threshold changes with the choice of loss and the population mixture.
+
+\subsection{Scope and limitations}
+
+The benchmark varies one mechanism at a time. Class balance, coordinate noise and sample size remain fixed. A real collection process may change several of these quantities together. In particular, removing a recorded cue may leave correlated proxies in the remaining features.
+
+Ten repetitions describe variability in this simulation. They cannot quantify the uncertainty in a new application. The relative performance of the two model families also depends on the geometry deliberately chosen here. Testing additional noise levels and collecting independent environments would help determine which observations generalize.
+
+\section{Conclusion}
+
+In this synthetic study, the most accurate model under matched conditions loses more than twelve percentage points when the cue reverses. Comparing paired predictions across environments exposes this dependence. A useful audit reports both the gain from a candidate feature and the cost of relying on it when its relationship with the target changes.
+
+\section*{Reproducibility}
+
+The accompanying experiment.py script generates the data, fits all models and redraws the three figures. Training seeds run from 0 to 9. Test seeds use an offset of 100. Uniform draws use the corresponding data seed plus 8,000. All reported results use simulated observations.
