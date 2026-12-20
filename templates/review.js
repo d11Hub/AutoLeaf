@@ -297,7 +297,7 @@ function parallelText(part) {
 }
 function requestMissing() {
   copyText(
-    "请使用 $autoleaf，只补译以下修订对照中缺失的段落，按锁定术语回填。工作台 " +
+    "请使用 AutoLeaf（autoleaf），只补译以下修订对照中缺失的段落，按锁定术语回填。工作台 " +
       location.origin +
       "/\nmissing --id " +
       rightId +

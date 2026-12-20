@@ -3,7 +3,7 @@ name: autoleaf
 description: "AutoLeaf 本地 LaTeX 论文工作台。打开论文项目或 ZIP、编译 PDF、在 PDF 上收集批注、双语对照与术语管理、根据任务编号或最新批注在当前对话修改整个项目副本并生成可审核的修订稿，支持图表、排版、脚本、版本对比与恢复。"
 license: MIT
 metadata:
-  version: "1.3.0"
+  version: "1.3.1"
 ---
 
 # AutoLeaf
@@ -11,6 +11,8 @@ metadata:
 Vibe LaTeX Is All You Need.
 
 ## 客户端与工作台
+
+在 Codex、Claude Code 或其他支持本机命令的智能体中，以此文件所在目录为工作目录。若客户端不解析技能快捷名称，直接按本文件执行。使用 Python 时将 viewer.ps1 替换为 python -B -X utf8 scripts/viewer.py。
 
 所有写作、判断、翻译、术语提取与图表修改都在用户当前的客户端对话中完成。沿用本次对话的模型和思考设置。工作台只处理本地项目、编译、定位、批注、交接、对比和版本。不要启动第二个模型、代理 CLI 或第三方 API。复制按钮只生成指令。用户在对话提出执行要求后再改稿。
 

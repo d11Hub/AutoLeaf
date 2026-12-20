@@ -2,9 +2,22 @@
 
 **Vibe LaTeX Is All You Need.**
 
-在 PDF 上圈出要改的地方，把批注交给当前 Codex 对话。AutoLeaf 让你在编译后的论文里检查结果，确认后再写回 LaTeX 项目。
+在 PDF 上圈出要改的地方，把批注交给正在使用的 AI 智能体。AutoLeaf 让你在编译后的论文里检查结果，确认后再写回 LaTeX 项目。
 
 [English](README.en.md) · [安装与使用](docs/guide.md) · [机器学习示例](demo-ml/) · [MIT 许可证](LICENSE)
+
+**多智能体支持**　可配合 Codex、Claude Code，以及能读写本地文件、运行命令和访问本机工作台的其他智能体。沿用当前对话的模型和上下文，无需给 AutoLeaf 单独配置 API Key。界面为中文，支持中英双语论文。已在 Windows + Codex 上完成端到端测试，其他客户端可按[接入说明](docs/guide.md#agents)验证。
+
+## 把这段话发给你的智能体即可安装
+
+```text
+请帮我安装 AutoLeaf，仓库 https://github.com/d11Hub/AutoLeaf 。
+先检查当前客户端支持的 Skill 目录，下载最新正式版的 autoleaf 安装包并核对发布记录中的 SHA-256（如有）。按当前客户端的方式安装，确保 autoleaf/SKILL.md 可读。若已有安装，请先备份并保留 work/ 中的项目和历史。
+检查 Python 3.10+、latexmk、XeLaTeX、SyncTeX、pdftotext 和 pdftoppm。缺少依赖时说明安装方式，涉及系统级安装时先问我。
+安装后用当前对话启动内置机器学习示例，验证 PDF 和双语对照能打开，返回本机链接。若客户端不支持自动发现 Skill，请直接读取 SKILL.md 并用 Python 入口运行。
+```
+
+## 实际效果
 
 > 在图 1 上画框，写下「三个子图改成竖排，保持数据和坐标范围，图注放右边」。
 
@@ -12,32 +25,20 @@
 
 这次修改涉及绘图脚本、生成的 PDF 图件和插图所在的 LaTeX 文件。你在目录中只看到一条「图片竖向排列」，可以一次接受整组修改。点开局部图可放大，切到「完整 PDF」可检查分页和相邻段落。
 
-## 第一次使用
-
-准备 Python 3.10+、带 `latexmk` 和 `synctex` 的 TeX 环境，以及 Poppler 的 `pdftotext` 和 `pdftoppm`。内置论文默认用 XeLaTeX。Windows 上可用下面的 PowerShell 命令安装 Skill。也可以下载 [1.3.0 安装包](https://github.com/d11Hub/AutoLeaf/releases/download/v1.3.0/autoleaf-1.3.0.zip)，解压后将 autoleaf 文件夹放进 Codex 的 skills 目录。
-
-```powershell
-git clone https://github.com/d11Hub/AutoLeaf.git "$HOME\.codex\skills\autoleaf"
-```
-
-在新的 Codex 对话里发送以下指令。
-
-```text
-请使用 $autoleaf 打开机器学习示例工作台，给我本地链接。
-```
+## 工作台打开后，试着改一篇论文
 
 1. **批注。** 示例首页已有两条待处理意见。也可以在 PDF 上划选文字或框选图表，填写意见并保存。
-2. **交给当前对话。** 勾选批注，点击「复制修订指令」，粘贴到 Codex 发送。保持工作台服务运行。遇到互相矛盾的要求，智能体会在对话中与你核对。
+2. **交给当前对话。** 勾选批注，点击「复制修订指令」，粘贴到当前智能体对话发送。保持工作台服务运行。遇到互相矛盾的要求，智能体会在对话中与你核对。
 3. **审阅。** 打开「修订审阅」，查看修改前后的版面和文字。点「接受」或「拒绝」记录决定。需要调整时，点「要求重改」，汇总后复制重改指令。
 4. **应用。** 审核完毕，点「应用修改」，核对涉及的文件并确认。可在「项目与版本」下载 PDF 和源码包，或恢复历史快照。
 
 要打开自己的项目，把下面的路径换成论文目录或从 Overleaf 导出的源码 ZIP。
 
 ```text
-请使用 $autoleaf 打开 D:\Papers\my-paper，入口 main.tex，使用 XeLaTeX。
+请使用 AutoLeaf 打开 D:\Papers\my-paper，入口 main.tex，使用 XeLaTeX。
 ```
 
-[查看图文教程、其他系统的启动命令和常见问题](docs/guide.md)
+[查看图文教程、手动安装、启动命令和常见问题](docs/guide.md)
 
 ## 读懂每一轮修改
 

@@ -4,7 +4,32 @@
 
 下面用内置的六页机器学习论文走一轮修订。你会看到一次图件重排、一次英文结论扩写，以及如何单独要求 AI 再改结论。
 
-## 1. 准备环境
+## 1. 让智能体安装
+
+将这段话直接粘贴到你准备改论文的智能体对话中。
+
+```text
+请帮我安装 AutoLeaf，仓库 https://github.com/d11Hub/AutoLeaf 。
+先检查当前客户端支持的 Skill 目录，下载最新正式版的 autoleaf 安装包并核对发布记录中的 SHA-256（如有）。按当前客户端的方式安装，确保 autoleaf/SKILL.md 可读。若已有安装，请先备份并保留 work/ 中的项目和历史。
+检查 Python 3.10+、latexmk、XeLaTeX、SyncTeX、pdftotext 和 pdftoppm。缺少依赖时说明安装方式，涉及系统级安装时先问我。
+安装后用当前对话启动内置机器学习示例，验证 PDF 和双语对照能打开，返回本机链接。若客户端不支持自动发现 Skill，请直接读取 SKILL.md 并用 Python 入口运行。
+```
+
+<a id="agents"></a>
+
+### 如何选择智能体
+
+| 客户端 | 安装后怎么使用 |
+| --- | --- |
+| Codex | 新对话中输入 `请使用 $autoleaf 打开机器学习示例`。 |
+| Claude Code | 让它将仓库安装为用户级 Skill，再发送 `请使用 AutoLeaf 打开机器学习示例`。如果未识别，指定安装目录中的 `SKILL.md`。 |
+| Cursor、其他本地编程智能体 | 在能运行终端命令的模式下，让它读取 `SKILL.md` 和 `references/workflow.md`，使用下面的 Python 命令接入。 |
+
+工作台把任务保存到本机。每轮由接收指令的当前智能体处理，聊天记录由各客户端自行管理。切换客户端时，请让它读取同一安装目录的 Skill，并把工作台复制的整条指令粘贴过去。纯网页聊天或与本机隔离的远程运行环境需要先具备访问本地项目、运行命令和连接本机服务的能力。
+
+**验收方法**　试用示例时先确认能看到论文、两条初始批注和双语段落。勾选一条意见交给对话，确认能收到可审阅的提案。已验证 Windows 上的 Codex 流程，其他客户端的 Skill 发现方式和工具授权取决于客户端。
+
+### 手动安装与环境检查
 
 运行工作台需要 Python 3.10 或更高版本、LaTeX 编译工具和 Poppler。工作台的 Python 代码只使用标准库。用终端检查命令能否运行。
 
@@ -33,14 +58,14 @@ macOS / Linux 的默认路径：
 git clone https://github.com/d11Hub/AutoLeaf.git "$HOME/.codex/skills/autoleaf"
 ```
 
-也可以下载 [Skill ZIP](https://github.com/d11Hub/AutoLeaf/releases/download/v1.3.0/autoleaf-1.3.0.zip)。请检查解压后的路径为 `~/.codex/skills/autoleaf/SKILL.md`。自定义 Codex 主目录时，使用对应的 `skills` 目录。更新前先备份旧版的 `work/`，其中包含批注和项目历史。
+也可以下载 [Skill ZIP](https://github.com/d11Hub/AutoLeaf/releases/download/v1.3.1/autoleaf-1.3.1.zip)。请检查解压后的路径为 `~/.codex/skills/autoleaf/SKILL.md`。自定义 Codex 主目录时，使用对应的 `skills` 目录。更新前先备份旧版的 `work/`，其中包含批注和项目历史。
 
 ## 2. 打开论文
 
-新建 Codex 对话，发送：
+新建智能体对话，发送：
 
 ```text
-请使用 $autoleaf 打开机器学习示例工作台。给我本机链接，等我批注后再修改。
+请使用 AutoLeaf 打开机器学习示例工作台。给我本机链接，等我批注后再修改。
 ```
 
 打开回复中的本地链接。首次启动会编译论文，并为示例加载中英对照、术语和两条练习批注。
@@ -75,7 +100,7 @@ python3 -B -X utf8 scripts/viewer.py serve --root "/path/to/my-paper" --main mai
 换成自己的论文时，提供完整工程目录或 LaTeX 源码 ZIP。入口文件按项目根目录填写，例如 `paper/main.tex`。
 
 ```text
-请使用 $autoleaf 打开 D:\Research\paper.zip。
+请使用 AutoLeaf 打开 D:\Research\paper.zip。
 入口 main.tex，使用 pdfLaTeX。若编译失败，请告诉我第一条报错和对应文件。
 ```
 
@@ -94,7 +119,7 @@ python3 -B -X utf8 scripts/viewer.py serve --root "/path/to/my-paper" --main mai
 
 ## 4. 把本轮批注交给当前智能体
 
-在「待处理」里勾选本轮需要修改的意见，点「复制修订指令」，粘贴到正在使用的 Codex 对话并发送。工作台会生成真实的任务编号和本地地址。指令大致如下：
+在「待处理」里勾选本轮需要修改的意见，点「复制修订指令」，粘贴到正在使用的智能体对话并发送。工作台会生成真实的任务编号和本地地址。指令大致如下：
 
 ```text
 请使用 $autoleaf 在当前对话执行修订任务 R…（2 条批注），提交建议稿供我审阅。

@@ -1164,7 +1164,7 @@ function copyTerms() {
 }
 async function copyInstruction(task) {
   const text = [
-    "请使用 $autoleaf 在当前对话执行任务。",
+    "请使用 AutoLeaf（autoleaf） 在当前对话执行任务。",
     "工作台 " + location.origin + "/",
     "项目 " + data.root + "　入口 " + data.main,
     "基准 " + current().label + "　" + current().version,
@@ -1207,7 +1207,7 @@ async function copyRevision(ids, feedback = {}) {
     feedback,
   });
   await copyText(
-    "请使用 $autoleaf 在当前对话执行修订任务 " +
+    "请使用 AutoLeaf（autoleaf） 在当前对话执行修订任务 " +
       ticket.task +
       "（" +
       ticket.count +
