@@ -21,7 +21,7 @@ Start the bundled machine learning demo in this session, verify the PDF and bili
 
 > "Stack panels A, B and C vertically. Keep the same samples and axis limits, and put the caption on the right."
 
-![A three-panel plot before and after a layout change, shown in the compiled paper](docs/images/review.png)
+![Compare horizontal and vertical layouts, zoom in, then review the revised conclusion in both languages](docs/images/compare.gif)
 
 One comment can involve a plotting script, a regenerated figure and a LaTeX section. AutoLeaf keeps those files together for approval. Click a preview to enlarge it, or open the full PDFs to check page breaks.
 
@@ -63,13 +63,13 @@ In Claude Code or other clients, ask the agent to read `SKILL.md` and follow `re
 4. **接受 / 拒绝 / 要求重改 · Accept, reject or revise again.** Related comments that share files are reviewed together. Add follow-ups to the retry list and send **复制重改指令** to the same conversation. You can revise from the last proposal or restart a group from the official version.
 5. **应用修改 · Apply.** Check the file list and confirm to write accepted changes. **项目与版本** lets you download snapshots or restore an earlier version. With a ZIP import, changes go to an extracted working copy. Export a new source ZIP to take them with you.
 
-![The PDF with a text comment and a figure region selected](docs/images/pdf.png)
+![Select panel A in the PDF, request larger axis labels and save the comment](docs/images/annotate.gif)
 
 ## Bilingual review
 
 Open **双语对照** for paragraph-level English and Chinese reading. Use **术语库** to lock a preferred translation. The translation cache uses the source text, translation direction and relevant terminology. The agent can retrieve only missing translations. Add new review comments in the PDF view.
 
-![English and Chinese paragraphs in the reading view](docs/images/bilingual.png)
+![Jump from a PDF comment to the aligned translation, inspect the glossary and return to the source](docs/images/translate.gif)
 
 ## Where the work happens
 
