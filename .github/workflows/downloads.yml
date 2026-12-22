@@ -1,0 +1,40 @@
+name: Update download counts
+on:
+  schedule:
+    - cron: '3-58/5 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/downloads.yml'
+      - '.github/downloads.py'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: download-counts
+  cancel-in-progress: false
+
+jobs:
+  update:
+    if: github.repository == 'd11Hub/AutoLeaf' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Read package counts and update both READMEs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/downloads.py
+      - name: Save changed counters
+        run: |
+          git add README.md README.en.md .github/downloads.tsv
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Refresh package download counts"
+          git push origin HEAD:main
+

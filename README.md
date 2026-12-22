@@ -1,6 +1,8 @@
 # AutoLeaf
 
-[![GitHub Stars](https://img.shields.io/github/stars/d11Hub/AutoLeaf?style=social)](https://github.com/d11Hub/AutoLeaf)
+<!-- downloads:start -->
+安装包累计下载 **38** 次　·　近 7 日新增 **38** 次
+<!-- downloads:end -->
 
 **Vibe LaTeX Is All You Need.**
 
