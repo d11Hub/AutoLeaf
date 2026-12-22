@@ -84,8 +84,8 @@ Six comments produced six review items here. The abstract and Figure 1 both touc
 
 [Download this clip · MP4](https://github.com/d11Hub/AutoLeaf/releases/download/v1.5.0/decisions.mp4)
 
-## Files, privacy and credits
+## Files and privacy
 
 The workbench listens on `127.0.0.1`. Compilation and snapshots stay local. Your agent's data settings apply to content it processes. Compile only trusted projects and back up `work/` before upgrades. For ZIP imports, export a new source archive after applying changes to the extracted copy.
 
-AutoLeaf builds on [Scientific Project Viewer](https://github.com/deathcats4/scientific-project-viewer) and retains its [MIT license and attribution](LICENSE). Includes [PDF.js](templates/pdfjs/LICENSE), [KaTeX](templates/katex/LICENSE) and [Lucide](templates/ICONS-LICENSE.txt). The example uses simulated data.
+The example uses simulated data.

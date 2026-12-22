@@ -88,6 +88,4 @@
 
 工作台监听本机 `127.0.0.1`。编译、批注与快照留在本地，交给智能体的内容遵循该客户端的数据设置。只编译可信项目，更新前备份 `work/`。导入 ZIP 后修改的是解包副本，完成后从「项目与版本」导出新源码包。
 
-## 致谢
-
-AutoLeaf 源自 [Scientific Project Viewer](https://github.com/deathcats4/scientific-project-viewer)，保留原作者的 MIT 许可与署名。工作台内置 [PDF.js](templates/pdfjs/LICENSE)、[KaTeX](templates/katex/LICENSE) 与 [Lucide](templates/ICONS-LICENSE.txt)，各组件许可随对应目录提供。内置示例论文使用模拟数据。
+内置示例论文使用模拟数据。
