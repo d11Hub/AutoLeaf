@@ -242,3 +242,75 @@ assert.match(roundNav, /本轮变更 \(1\)/);
 assert.match(roundNav, /本轮已撤回 \(1\)/);
 assert.match(roundNav, /延续未变 \(1\)/);
 console.log("PASS generalization UI & table/op/round guards");
+
+// v1.5 large-thesis UX guards: hide parallelText when no translations, aggregate >6 risk chips,
+// fold clips on large global prose rewrites, honest unmapped badge, and warning pill in app.js.
+context.zhOnly = {
+  id: "zh1",
+  ids: ["zh1"],
+  scope: "local",
+  topic: "中文润色",
+  why: "精炼表达",
+  parts: [
+    {
+      op: "modify",
+      kind: "paragraph",
+      area: "1. 绪论",
+      clips: [[clip], [clip]],
+      textDiff: [{ t: "del", v: "通用" }, { t: "ins", v: "分过程" }],
+      paragraphs: [[{ text: "原文中文", other: "" }], [{ text: "新文中文", other: "" }]],
+      source: { file: "Main_Spine/c1.tex", line: 12, newLine: 12 },
+    },
+  ],
+};
+run("cachedReview = { direction: '中译英', hasTranslations: false, pageChanges: [] }");
+const zhHtml = run("renderChange(zhOnly, zhOnly.parts[0])");
+assert.doesNotMatch(zhHtml, /等待当前对话补译/, "pure-Chinese cards with no translations must hide bilingual empty noise");
+assert.doesNotMatch(zhHtml, /中英文对照/);
+
+// Aggregate >6 repeated risk chips into compact counts & fold clips on large global prose rewrites.
+context.bigGlobal = {
+  id: "gbig",
+  ids: ["gbig"],
+  scope: "global",
+  topic: "统一术语",
+  why: "全文统一",
+  parts: Array.from({ length: 10 }, (_, idx) => ({
+    op: "modify",
+    kind: "paragraph",
+    area: "第" + (idx + 1) + "节",
+    section: "第1章",
+    major: ["公式内容变化"],
+    clips: [[clip], [clip]],
+    textDiff: [{ t: "del", v: "旧词" }, { t: "ins", v: "新词" }],
+    paragraphs: [[], []],
+    source: { file: "Main_Spine/c1.tex", line: 10 + idx, newLine: 10 + idx },
+  })),
+};
+const bigHtml = run("renderChange(bigGlobal, bigGlobal.parts[0])");
+assert.match(bigHtml, /公式内容变化 ×10/, "repeated risk chips >6 must aggregate into counts");
+assert.match(bigHtml, /clipFold/, "large global prose rewrites must fold PDF clips after first 3 parts");
+
+// Unmapped body .tex renders honest warning & source diff.
+context.unmappedEntry = {
+  id: "u1",
+  ids: ["u1"],
+  scope: "local",
+  topic: "正文修改",
+  why: "测试",
+  parts: [
+    {
+      op: "unmapped",
+      area: "c1.tex (正文未索引)",
+      clips: [[], []],
+      paragraphs: [[], []],
+      codeDiff: [{ t: "del", line: 5, v: "old" }, { t: "ins", line: 5, v: "new" }],
+      source: { file: "c1.tex", line: 5, newLine: 5 },
+    },
+  ],
+};
+const unmappedHtml = run("renderChange(unmappedEntry, unmappedEntry.parts[0])");
+assert.match(unmappedHtml, /正文待定位/);
+assert.match(unmappedHtml, /暂未匹配到 PDF 页内坐标/);
+assert.ok(app.includes("showDiagnostics") && app.includes("loadPdfOutline"), "app.js must provide dismissible diagnostics drawer and PDF outline navigation");
+console.log("PASS v1.5 large-thesis UX, warning drawer & outline guards");

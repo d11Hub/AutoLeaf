@@ -136,12 +136,17 @@ function indices() {
 function navItemHTML(i) {
   const e = changes[i],
     flag = reviewCurrent() ? statusOf(e) : "";
+  const inheritedTag =
+    reviewCurrent() && data.inherited?.[e.id] && decisions[e.id] === true && !e.withdrawn
+      ? '<span class="inheritTag">继承</span>'
+      : "";
   return btn(
     '<div class="tocMeta"><small>' +
       String(i + 1).padStart(2, "0") +
       " · " +
       esc(e.area) +
       "</small>" +
+      inheritedTag +
       (flag ? '<span class="stateFlag">' + flag + "</span>" : "") +
       "</div><strong>" +
       esc(e.topic.length > 48 ? e.topic.slice(0, 48) + "…" : e.topic) +
@@ -450,13 +455,16 @@ function scaleClip(factor) {
 }
 function parallelText(part, expanded) {
   if (!part.paragraphs.some((rows) => rows.length)) return "";
+  const hasAnyOther = part.paragraphs.some((rows) => rows.some((r) => r.other));
+  // Hide bilingual translation block on pure-Chinese / pure-English manuscripts with no translations.
+  if (!hasAnyOther && !cachedReview?.hasTranslations) return "";
   const names =
-    cachedReview.direction === "中译英"
+    cachedReview?.direction === "中译英"
       ? ["中文", "English"]
       : ["English", "中文"];
   const missing = part.paragraphs.some((rows) => rows.some((r) => !r.other));
   return (
-    '<details class="parallel"' + (expanded ? " open" : "") + '><summary>中英文对照</summary>' +
+    '<details class="parallel"' + (expanded && hasAnyOther ? " open" : "") + '><summary>中英文对照</summary>' +
     names
       .map(
         (name, k) =>
@@ -540,6 +548,7 @@ function opBadgeHTML(op) {
     media: ["opMedia", "图件替换"],
     code: ["opCode", "脚本/配置"],
     preamble: ["opPreamble", "导言区/排版"],
+    unmapped: ["opUnmapped", "正文待定位"],
   };
   if (!op || !map[op]) return "";
   return '<span class="opTag ' + map[op][0] + '">' + map[op][1] + "</span>";
@@ -567,13 +576,27 @@ function partBody(e, p, i) {
   if (p.patchWhy && p.patchWhy!==e.why)
     html += '<div class="explain partExplain"><b>当前位置改动要点</b><p>'+esc(p.patchWhy)+'</p></div>';
   if (isUnchanged) return html+'<p class="sub">与所选历史轮次一致，可切回正式稿查看累计修改效果或发起重改。</p>';
-  if (p.op === "code" || p.op === "preamble") return html + codeDiffHTML(p, i);
+  if (p.op === "code" || p.op === "preamble" || p.op === "unmapped") {
+    const warn = p.op === "unmapped" ? '<p class="unmappedNote">暂未匹配到 PDF 页内坐标，已展示精确源码变更；建议点击「完整 PDF」核对排版。</p>' : "";
+    return html + warn + codeDiffHTML(p, i);
+  }
   if (p.op === "media") {
     const hasClips = (p.clips?.[0]?.length || p.clips?.[1]?.length);
     return html + mediaPreviewHTML(p) + (hasClips ? previewHTML(p, i) : "");
   }
   const fastDiff = tableDiffHTML(p) || formulaDiffHTML(p) || textDiffHTML(p);
-  return html + fastDiff + previewHTML(p, i) + parallelText(p, e.parts.length === 1 && !p.tableDiff);
+  // Fold PDF clips by default on large global prose rewrites (>6 parts) that already have inline textDiff.
+  const foldClip =
+    e.scope === "global" &&
+    e.parts.length > 6 &&
+    i >= 3 &&
+    p.op === "modify" &&
+    p.kind === "paragraph" &&
+    p.textDiff?.length;
+  const visual = foldClip
+    ? '<details class="clipFold" data-part="' + i + '"><summary>查看前后 PDF 局部对比</summary>' + previewHTML(p, i) + "</details>"
+    : previewHTML(p, i);
+  return html + fastDiff + visual + parallelText(p, false);
 }
 function readPart(i) {
   partIndex = i;
@@ -614,7 +637,7 @@ function renderChange(e, part) {
     html += '<div class="globalBar">' + btn("在完整 PDF 中连贯通读","readPart("+partIndex+")","outline","Columns2") + "</div>";
   const open = global ? [] : localWindow(e,partIndex);
   const sections = new Map();
-  const important = [];
+  const importantItems = [];
   const areaCount = {};
   const areaFiles = {};
   e.parts.forEach(p=>{
@@ -633,13 +656,29 @@ function renderChange(e, part) {
       const label = p.major.join(" · ") + " · " + p.area + disambig;
       if (!seenChips.has(label)) {
         seenChips.add(label);
-        important.push(btn(esc(label),"gotoPart("+i+")","chip"));
+        importantItems.push({ i, label, tags: p.major });
       }
     }
     const key = global ? p.section || p.area : i;
     if (!sections.has(key)) sections.set(key,[]);
     sections.get(key).push(i);
   });
+  let important = [];
+  if (importantItems.length > 6) {
+    // Aggregate repeated risk chips on large multi-chapter rewrites to prevent chip storms.
+    const grouped = new Map();
+    for (const item of importantItems) {
+      for (const tag of item.tags) {
+        if (!grouped.has(tag)) grouped.set(tag, { first: item.i, count: 0 });
+        grouped.get(tag).count++;
+      }
+    }
+    important = [...grouped.entries()].map(([tag, info]) =>
+      btn(esc(tag + (info.count > 1 ? " ×" + info.count : "")), "gotoPart(" + info.first + ")", "chip"),
+    );
+  } else {
+    important = importantItems.map((item) => btn(esc(item.label), "gotoPart(" + item.i + ")", "chip"));
+  }
   if (important.length) html += '<div class="priorities"><b>重点核对</b><div class="priorityChips">'+important.join("")+'</div></div>';
   if (global && sections.size > 2) {
     html += '<div class="secJump"><b>章节跳转</b><div class="priorityChips">' +
@@ -849,18 +888,30 @@ async function drawReview() {
   tx("review").querySelector(".toc .on")?.scrollIntoView({ block: "nearest" });
   reviewFooter();
   if (visible.length && !e.responseOnly) {
+    const loadPartClips = (j) => {
+      previewRegions(e.parts[j]).forEach((clips, side) =>
+        clips.forEach((a, i) => {
+          const el = tx("clip" + j + "-" + side + "-" + i);
+          if (!el || el.dataset.drawn) return;
+          el.dataset.drawn = "1";
+          renderClip(side ? rightId : leftId, a, el, seq).catch(() => {
+            if (el && seq === renderSequence) el.textContent = "局部预览不可用，请查看完整 PDF";
+          });
+        }),
+      );
+    };
     panel.querySelectorAll(".partGroup").forEach(group=>{
       const show = () => {
         if (!group.open || group.dataset.loaded || seq!==renderSequence) return;
         group.dataset.loaded="1";
         group.querySelectorAll(".reviewPart").forEach(item=>{
           const j=+item.dataset.part;
-          previewRegions(e.parts[j]).forEach((clips,side)=>clips.forEach((a,i)=>{
-            const el=tx("clip"+j+"-"+side+"-"+i);
-            renderClip(side ? rightId : leftId,a,el,seq).catch(()=>{
-              if (el && seq===renderSequence) el.textContent="局部预览不可用，请查看完整 PDF";
-            });
-          }));
+          const fold = item.querySelector(".clipFold");
+          if (fold && !fold.open) {
+            fold.ontoggle = () => { if (fold.open && seq === renderSequence) loadPartClips(j); };
+          } else {
+            loadPartClips(j);
+          }
         });
       };
       const index = +group.querySelector(".reviewPart").dataset.part;
@@ -1108,28 +1159,27 @@ function pointY(pane, a) {
     : null;
 }
 let scrollRefs = [],
+  cachedSyncPts = [null, null],
   muteScroll = 0;
-function alignPanes() {
-  const e = changes[focusIndex];
-  if (!e) return;
-  muteScroll = performance.now() + 140;
-  for (let i = 0; i < 2; i++) {
-    const pane = tx("scroll" + i),
-      a = e.anchors[i];
-    if (!pane || !a) continue;
-    pageLabel(pane,i);
-    const top = pointY(pane, a);
-    if (top !== null) pane.scrollTop = top - 20;
-  }
-}
-function pairedTop(side, pane, other) {
-  const position = pane.scrollTop + pane.clientHeight * 0.25;
-  const points = scrollRefs
+function buildSyncPoints(side, pane, other) {
+  const pts = scrollRefs
     .map((a) => [pointY(pane, a[side]), pointY(other, a[1 - side])])
     .filter((a) => a.every(Number.isFinite))
     .sort((a, b) => a[0] - b[0]);
-  const k = points.findIndex((x) => x[0] >= position);
-  if (k > 0) {
+  cachedSyncPts[side] = pts;
+  return pts;
+}
+function pairedTop(side, pane, other) {
+  const position = pane.scrollTop + pane.clientHeight * 0.25;
+  const points = cachedSyncPts[side] || buildSyncPoints(side, pane, other);
+  let lo = 0, hi = points.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (points[mid][0] < position) lo = mid + 1;
+    else hi = mid;
+  }
+  const k = lo;
+  if (k > 0 && k < points.length) {
     const [x, y] = points[k - 1],
       [u, v] = points[k];
     if (u > x && v > y)
@@ -1161,18 +1211,48 @@ function pageLabel(pane,side) {
       visiblePage(pane)+" / "+pane.children.length+" 页";
   });
 }
+function alignPanes() {
+  const e = changes[focusIndex];
+  if (!e) return;
+  muteScroll = performance.now() + 140;
+  for (let i = 0; i < 2; i++) {
+    const pane = tx("scroll" + i),
+      a = e.anchors[i];
+    if (!pane || !a) continue;
+    pageLabel(pane, i);
+    const top = pointY(pane, a);
+    if (top !== null) pane.scrollTop = top - 20;
+  }
+}
 async function renderPair(seq) {
   const docs = await Promise.all([leftId,rightId].map(reviewDocument));
   if (seq !== renderSequence) return;
   const panes = [tx("scroll0"), tx("scroll1")];
+  cachedSyncPts = [null, null];
   let last = -1;
+  // Virtualized canvas window: keep visible pages +/- 3 rendered, recycle distant canvases on large PDFs.
+  const recycleFar = (pane, center) => {
+    if (pane.children.length <= 12) return;
+    for (const node of pane.children) {
+      const pno = Number(node.dataset.page);
+      if (Math.abs(pno - center) > 4 && node.dataset.painted === "1") {
+        node.querySelector("canvas")?.remove();
+        node.dataset.painted = "";
+        watcher?.observe(node);
+      }
+    }
+  };
   watcher = new IntersectionObserver(
     (entries) => {
       for (const { target, isIntersecting } of entries)
-        if (isIntersecting) {
+        if (isIntersecting && target.dataset.painted !== "1") {
+          target.dataset.painted = "1";
           watcher.unobserve(target);
           paintPage(target, docs[Number(target.dataset.side)], seq).catch(error=>{
-            if(seq===renderSequence) target.textContent="PDF 渲染失败 "+error.message;
+            if(seq===renderSequence) {
+              target.dataset.painted = "";
+              target.textContent="PDF 渲染失败 "+error.message;
+            }
           });
         }
     },
@@ -1192,19 +1272,25 @@ async function renderPair(seq) {
       watcher.observe(page);
     }
     pageLabel(pane,side);
+    let scrollFrame = 0;
     pane.onscroll = () => {
       pageLabel(pane,side);
-      if (performance.now() < muteScroll) return;
-      if (!tx("sync")?.checked || last === side) {
-        last = -1;
-        return;
-      }
-      const other = panes[1 - side];
-      const top = pairedTop(side, pane, other);
-      if (Math.abs(other.scrollTop - top) > 1) {
-        last = 1 - side;
-        other.scrollTop = top;
-      }
+      if (scrollFrame) return;
+      scrollFrame = requestAnimationFrame(() => {
+        scrollFrame = 0;
+        recycleFar(pane, visiblePage(pane));
+        if (performance.now() < muteScroll) return;
+        if (!tx("sync")?.checked || last === side) {
+          last = -1;
+          return;
+        }
+        const other = panes[1 - side];
+        const top = pairedTop(side, pane, other);
+        if (Math.abs(other.scrollTop - top) > 1) {
+          last = 1 - side;
+          other.scrollTop = top;
+        }
+      });
     };
   }
   scrollRefs = [

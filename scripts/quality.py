@@ -156,7 +156,7 @@ MATH = re.compile(
     r"|\\\[.*?\\\]|\\\(.*?\\\)|\$\$.*?\$\$|(?<!\\)\$(?!\$).*?(?<!\\)\$",
     re.S,
 )
-TABLE = re.compile(r"\\begin\{(tabularx?|tabulary|longtable|tabular\*)\}.*?\\end\{\1\}", re.S)
+TABLE = re.compile(r"\\begin\{(tabularx?|tabulary|longtable|tabular\*|tblr|longtblr)\}.*?\\end\{\1\}", re.S)
 
 
 def values(raw, pattern):
@@ -188,8 +188,8 @@ def describe(desk, record, pages):
         characters=len(re.findall("[一-鿿]", text)),
         words=len(re.findall(r"[A-Za-z]+(?:[-'][A-Za-z]+)*", text)),
         pages=len(pages),
-        figures=len(re.findall(r"\\begin\{figure\*?\}", raw)),
-        tables=len(tables) or len(re.findall(r"\\begin\{table\*?\}", raw)),
+        figures=len(re.findall(r"\\begin\{(?:sideways)?figure\*?\}", raw)),
+        tables=len(tables) or len(re.findall(r"\\begin\{(?:sideways)?table\*?\}", raw)),
     )
     areas = {}
     rows = blocks(desk, record)

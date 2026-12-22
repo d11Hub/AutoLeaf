@@ -1,11 +1,19 @@
 """Map bilingual blocks to source ranges and rendered PDF words. Ask on ties."""
 import difflib
+import gzip
 import re
 import subprocess
 import unicodedata
 import xml.etree.ElementTree as ET
+from pathlib import Path
 from tex_base import digest, tool, ensure
 from latex_source_map import reverse_sync, read_text
+
+_XML_CTRL_BYTES = re.compile(rb"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+_XML_CTRL_ENTITY = re.compile(rb"&#(?:x0*[0-8bBcCeEfF]|0*[0-8]|1[124-9]|2\d|3[01]);")
+_SYNCTEX_BOX = re.compile(r"^([\[\(hv])(\d+),(\d+):(-?\d+),(-?\d+):(-?\d+),(-?\d+),(-?\d+)")
+_SYNCTEX_PT = re.compile(r"^([xgk\$])(\d+),(\d+):(-?\d+),(-?\d+)")
+_SP_PER_BP = 65781.76
 
 
 def norm(s):
@@ -16,15 +24,19 @@ def layout_pages(desk, record=None):
     record = record or desk.current
     folder = desk.directory(record)
     path = folder / "build" / record["documents"][0]["pdf"]
+    if not path.is_file():
+        return []
     try:
+        mb = path.stat().st_size / (1024 * 1024)
         out = subprocess.run(
-            [tool("pdftotext"), "-bbox-layout", "-", "-"],
-            input=path.read_bytes(),
+            [tool("pdftotext"), "-bbox-layout", str(path), "-"],
             capture_output=True,
             check=True,
-            timeout=35,
+            timeout=max(35, int(mb * 2) + 20),
         )
-        pages = ET.fromstring(out.stdout).findall(".//{*}page")
+        cleaned = _XML_CTRL_BYTES.sub(b"", out.stdout)
+        cleaned = _XML_CTRL_ENTITY.sub(b"", cleaned)
+        pages = ET.fromstring(cleaned).findall(".//{*}page")
     except (ET.ParseError, ValueError, OSError, subprocess.SubprocessError):
         return []
     return pages
@@ -181,13 +193,142 @@ def overlap(a, b):
     return max(0, min(x + w, l + u) - max(x, l)) * max(0, min(y + h, t + v) - max(y, t))
 
 
-def sync_candidates(folder, main, src, dims):
+def synctex_index(folder, main, dims, included=None):
+    """Stream-parse main.synctex(.gz) once using stdlib gzip into an in-memory inverted index."""
+    pdf = (folder / "build" / main).with_suffix(".pdf")
+    gz = pdf.with_suffix(".synctex.gz")
+    plain_st = pdf.with_suffix(".synctex")
+    target = gz if gz.is_file() else (plain_st if plain_st.is_file() else None)
+    if target is None:
+        return None
+    src_root = folder / "source"
+    known = set(included) if included else None
+    if known is None and src_root.is_dir():
+        known = {p.relative_to(src_root).as_posix() for p in src_root.rglob("*.tex")}
+    tags = {}
+    unit = 1.0
+    mag = 1000.0
+    x_off = 0.0
+    y_off = 0.0
+    page = 0
+    by_file_line = {}
+    first_page = {}
+    try:
+        opener = gzip.open if target.suffix == ".gz" else open
+        with opener(target, "rt", encoding="utf-8", errors="replace") as fh:
+            for raw in fh:
+                if not raw:
+                    continue
+                c0 = raw[0]
+                if c0 == "I" and raw.startswith("Input:"):
+                    parts = raw.rstrip("\r\n").split(":", 2)
+                    if len(parts) == 3:
+                        raw_p = parts[2].replace("\\", "/").replace("/./", "/")
+                        while "//" in raw_p:
+                            raw_p = raw_p.replace("//", "/")
+                        if known:
+                            matches = [
+                                rel
+                                for rel in known
+                                if raw_p.endswith("/" + rel) or raw_p == rel
+                            ]
+                            if len(matches) == 1:
+                                tags[parts[1]] = matches[0]
+                            elif len(matches) > 1:
+                                best = max(matches, key=len)
+                                tags[parts[1]] = best
+                elif c0 == "U" and raw.startswith("Unit:"):
+                    unit = float(raw.split(":", 1)[1].strip() or 1)
+                elif c0 == "M" and raw.startswith("Magnification:"):
+                    mag = float(raw.split(":", 1)[1].strip() or 1000)
+                elif c0 == "X" and raw.startswith("X Offset:"):
+                    x_off = float(raw.split(":", 1)[1].strip() or 0)
+                elif c0 == "Y" and raw.startswith("Y Offset:"):
+                    y_off = float(raw.split(":", 1)[1].strip() or 0)
+                elif c0 == "{":
+                    num = raw[1:].strip()
+                    if num.isdigit():
+                        page = int(num)
+                elif c0 == "}":
+                    page = 0
+                elif page and page in dims and tags:
+                    m = _SYNCTEX_BOX.match(raw)
+                    if m:
+                        rel = tags.get(m[2])
+                        if not rel:
+                            continue
+                        ln = int(m[3])
+                        scale = unit * (mag / 1000.0) / _SP_PER_BP
+                        w, h = dims[page]
+                        x = (float(m[4]) + x_off) * scale / w
+                        bottom = (float(m[5]) + y_off) * scale / h
+                        bw = max(0.006, abs(float(m[6])) * scale / w)
+                        bh = max(0.012, abs(float(m[7])) * scale / h)
+                        if 0 <= x < 1 and 0 < bottom <= 1.02 and 0 < bw <= 1 and 0 < bh < 0.45:
+                            rect = (
+                                round(max(0.0, x), 4),
+                                round(max(0.0, bottom - bh), 4),
+                                round(min(bw, 1.0 - max(0.0, x)), 4),
+                                round(min(bh, min(1.0, bottom)), 4),
+                            )
+                            if rect[2] > 0 and rect[3] > 0:
+                                bucket = by_file_line.setdefault((rel, ln), set())
+                                if len(bucket) < 16:
+                                    bucket.add((page, rect))
+                                prev_fp = first_page.get(rel)
+                                cur_fp = (page, rect[1])
+                                if prev_fp is None or cur_fp < prev_fp:
+                                    first_page[rel] = cur_fp
+                        continue
+                    mp = _SYNCTEX_PT.match(raw)
+                    if mp:
+                        rel = tags.get(mp[2])
+                        if not rel:
+                            continue
+                        ln = int(mp[3])
+                        scale = unit * (mag / 1000.0) / _SP_PER_BP
+                        w, h = dims[page]
+                        x = (float(mp[4]) + x_off) * scale / w
+                        bottom = (float(mp[5]) + y_off) * scale / h
+                        if 0 <= x < 1 and 0 < bottom <= 1.02:
+                            rect = (
+                                round(max(0.0, x), 4),
+                                round(max(0.0, bottom - 0.015), 4),
+                                0.04,
+                                0.015,
+                            )
+                            bucket = by_file_line.setdefault((rel, ln), set())
+                            if len(bucket) < 16:
+                                bucket.add((page, rect))
+                            prev_fp = first_page.get(rel)
+                            cur_fp = (page, rect[1])
+                            if prev_fp is None or cur_fp < prev_fp:
+                                first_page[rel] = cur_fp
+    except (OSError, ValueError, EOFError):
+        return None
+    if not by_file_line:
+        return None
+    return dict(by_file_line=by_file_line, first_page=first_page)
+
+
+def sync_candidates(folder, main, src, dims, *, index=None):
     pdf = (folder / "build" / main).with_suffix(".pdf")
     if not pdf.with_suffix(".synctex.gz").exists() and not pdf.with_suffix(".synctex").exists():
         return []
     first, last = src["line"], src["end"]
     lines = {first, last, (first + last) // 2, min(last, first + 1), max(first, last - 1)}
     boxes = {}
+    if index is not None:
+        by_fl = index["by_file_line"]
+        rel = src["file"]
+        for line in sorted(lines):
+            hits = by_fl.get((rel, line))
+            if not hits:
+                # Try immediate neighbor lines (+/-1) when LaTeX emits nodes on adjacent line.
+                hits = by_fl.get((rel, line + 1)) or by_fl.get((rel, line - 1))
+            for page, rect in hits or ():
+                boxes.setdefault((page, rect), set()).add(line)
+        return [(page, list(rect), len(ls)) for (page, rect), ls in boxes.items()]
     try:
         name = (folder / "build" / src["file"]).relative_to(pdf.parent).as_posix()
         for line in sorted(lines):
@@ -214,7 +355,7 @@ def sync_candidates(folder, main, src, dims):
                     boxes.setdefault((page, rect), set()).add(line)
     except (ValueError, OSError, subprocess.SubprocessError):
         pass
-    return [(page, list(rect), len(lines)) for (page, rect), lines in boxes.items()]
+    return [(page, list(rect), len(ls)) for (page, rect), ls in boxes.items()]
 
 
 def _same_column_boxes(a, b):
@@ -255,7 +396,7 @@ def choose_candidate(candidates, anchor=None):
             (boxes[i + 1][1] - (boxes[i][1] + boxes[i][3]) for i in range(len(boxes) - 1)),
             default=0,
         )
-        if y1 - y0 > 0.28 or max_gap > 0.045:
+        if y1 - y0 > 0.36 or max_gap > 0.055:
             return []
         return [
             dict(
@@ -329,7 +470,7 @@ def map_blocks(desk, rows, *, precise=False):
     folder = desk.directory(desk.current)
     flat, spans, dims = pdf_words(desk)
     refs = []
-    read_text(folder, main, refs)
+    _, included = read_text(folder, main, refs)
     meta, counts, struct_counts = [], {}, {}
     section = ""
     for row, src in zip(rows, refs):
@@ -376,6 +517,11 @@ def map_blocks(desk, rows, *, precise=False):
 
     if not dims:
         return meta
+    st_index = synctex_index(folder, main, dims, included)
+    # Pre-bucket characters & coordinates by page to avoid O(candidates * total_chars) scans.
+    page_chars_spans = {}
+    for ch, (p, _, xy) in zip(flat, spans):
+        page_chars_spans.setdefault(p, []).append((ch, xy))
     twocol_pages = set()
     page_cols = {}
     for page, _, xy in spans:
@@ -405,7 +551,7 @@ def map_blocks(desk, rows, *, precise=False):
         if m["location"]:
             continue
         src = m["source"]
-        candidates = sync_candidates(folder, main, src, dims)
+        candidates = sync_candidates(folder, main, src, dims, index=st_index)
         if src["kind"] == "table" and row["text"].startswith("|"):
             m["location"] = table_locations(row["text"], flat, spans, candidates)
             if m["location"]:
@@ -426,8 +572,8 @@ def map_blocks(desk, rows, *, precise=False):
             inside = (not above or above < point) and (not below or point < below)
             match = "".join(
                 c
-                for c, (p, _, (x, y, r, b)) in zip(flat, spans)
-                if p == page and overlap(box, (x, y, r - x, b - y))
+                for c, (x, y, r, b) in page_chars_spans.get(page, ())
+                if overlap(box, (x, y, r - x, b - y))
             )
             common = difflib.SequenceMatcher(None, q, match, autojunk=False).find_longest_match().size
             score = min(votes, 3) + 2 * inside + min(common, 8) + bool(match)

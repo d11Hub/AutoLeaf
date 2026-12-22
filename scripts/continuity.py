@@ -13,8 +13,7 @@ def pdf_path(desk, r):
 
 def page_hash(path, n):
     proc = subprocess.run(
-        [tool("pdftoppm"), "-r", "120", "-singlefile", "-f", str(n), "-l", str(n), "-"],
-        input=path.read_bytes(),
+        [tool("pdftoppm"), "-r", "120", "-singlefile", "-f", str(n), "-l", str(n), str(path)],
         capture_output=True,
         timeout=24,
     )
@@ -43,22 +42,37 @@ def forward(desk, record, file, line):
         return None
 
 
-FLOAT = re.compile(r"\\begin\{(figure\*?|table\*?)\}.*?\\end\{\1\}", re.S)
+FLOAT = re.compile(
+    r"\\begin\{(figure\*?|table\*?|sidewaysfigure\*?|sidewaystable\*?|longtblr)\}.*?\\end\{\1\}",
+    re.S,
+)
 
 
 def floats(desk, record):
     for file in sorted(desk.text(record, desk.mains[0])[1]):
         raw = (desk.directory(record) / "source" / file).read_text("utf-8-sig")
         for m in FLOAT.finditer(raw):
-            label = re.search(r"\\label\{([^}]+)\}", m[0])
+            body = m[0]
+            env = m[1]
+            label_val = ""
+            if env == "longtblr":
+                lm = re.search(r"\blabel\s*=\s*\{?([^,\]}]+)\}?", body[:400])
+                if lm:
+                    label_val = lm[1].strip()
+            if not label_val:
+                # Prefer the outer/last \label (avoids picking a subfigure's \label before parent \caption).
+                all_labels = re.findall(r"\\label\{([^}]+)\}", body)
+                if all_labels:
+                    label_val = all_labels[-1]
             start = raw.count("\n", 0, m.start()) + 1
+            kind = "figure" if env.startswith(("figure", "sidewaysfigure")) else "table"
             yield dict(
                 file=file,
                 start=start,
-                end=start + m[0].count("\n"),
-                label=label[1] if label else "",
-                body=m[0],
-                kind=m[1].rstrip("*"),
+                end=start + body.count("\n"),
+                label=label_val,
+                body=body,
+                kind=kind,
             )
 
 

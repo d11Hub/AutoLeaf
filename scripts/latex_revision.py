@@ -31,7 +31,7 @@ class RevisionDesk(Library):
     def info(self):
         return dict(
             main=self.mains[0],
-            release="1.4.0",
+            release="1.5.0",
             store=str(self.store),
             updates=self.updates,
             root=str(self.root),

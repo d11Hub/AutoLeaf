@@ -25,6 +25,7 @@ async function texRender() {
       texView.doc?.destroy();
       texView.doc = doc;
       texView.url = url;
+      if (typeof loadPdfOutline === "function") loadPdfOutline(doc);
       if (field.value) scheduleFind();
     }
     texView.page = Math.max(1, Math.min(texView.doc.numPages, texView.page));
@@ -51,6 +52,7 @@ async function texRender() {
     pageEl.classList.toggle("drawing", texView.drawing);
     texView.natural = natural;
     texPager();
+    if (typeof highlightOutlinePage === "function") highlightOutlinePage(texView.page);
     frame.scrollTop = 0;
     const text = new pdf.TextLayer({
       textContentSource: page.streamTextContent(),

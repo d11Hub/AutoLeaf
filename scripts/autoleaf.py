@@ -71,7 +71,7 @@ class AutoLeaf(ProjectReview, RevisionDesk):
 
     def language(self):
         parts = paragraphs(self.text(self.current, self.mains[0])[0])
-        content = "".join(parts)
+        content = re.sub(r"\\[A-Za-z@]+\*?(?:\{[^{}\n]*\})?", " ", " ".join(parts))
         zh = len(re.findall("[一-鿿]", content)) * 3 > len(re.findall("[a-zA-Z]", content))
         return parts, ("中译英" if zh else "英译中")
 
@@ -129,7 +129,38 @@ class AutoLeaf(ProjectReview, RevisionDesk):
             rows.append(dict(key=key, text=s, other=other, heading=raw.startswith("## ")))
         key = self.current["id"]
         if key not in self.index:
-            self.index = {key: map_blocks(self, rows)}
+            cache_path = self.directory(self.current) / "blocks_cache.json"
+            pdf_hash = self.current["documents"][0].get("hash", "")
+            cached = None
+            if cache_path.is_file():
+                try:
+                    blob = json.loads(cache_path.read_text("utf8"))
+                    if (
+                        blob.get("parserVersion") == "1.5.0"
+                        and blob.get("pdfHash") == pdf_hash
+                        and len(blob.get("meta", [])) == len(rows)
+                    ):
+                        cached = blob["meta"]
+                except (OSError, ValueError, KeyError):
+                    cached = None
+            if cached is not None:
+                self.index = {key: cached}
+            else:
+                meta = map_blocks(self, rows)
+                self.index = {key: meta}
+                try:
+                    write_json(
+                        cache_path,
+                        dict(
+                            parserVersion="1.5.0",
+                            pdfHash=pdf_hash,
+                            meta=[
+                                {k: v for k, v in m.items() if k != "wordSpans"} for m in meta
+                            ],
+                        ),
+                    )
+                except OSError:
+                    pass
         for row, meta in zip(rows, self.index[key]):
             row.update(meta)
         return rows, direction
@@ -139,10 +170,24 @@ class AutoLeaf(ProjectReview, RevisionDesk):
             p = self.records.get("proposal")
             info = self.info()
             rows, direction = self.bilingual() if self.current else ([], "")
+            # Strip backend-only fields (candidates, wordSpans) to keep /tex/view lightweight on large PDFs.
+            slim_rows = [
+                {k: v for k, v in r.items() if k not in ("candidates", "wordSpans")} for r in rows
+            ]
+            current_diags = []
+            if self.current:
+                try:
+                    from quality import messages
+
+                    current_diags = messages(self, self.current)
+                except (OSError, ValueError):
+                    current_diags = []
             return dict(
                 info,
-                rows=rows,
+                rows=slim_rows,
                 direction=direction,
+                hasTranslations=bool(self.translations),
+                diagnostics=current_diags,
                 terms=self.terms,
                 project=self.root.name,
                 projectId=self.store.name,
@@ -274,8 +319,22 @@ class AutoLeaf(ProjectReview, RevisionDesk):
                     if p["files"] == self.current["files"] and p.get("responses"):
                         super().post("apply", dict(id=p["id"]))
                         return dict(migrated={})
-                    if any(d["warnings"] for d in p["documents"]):
-                        return dict(recheck=True, reason="筛选后的 PDF 有编译警告，请核对再应用。")
+                    from quality import messages, difference
+
+                    base_diags = messages(self, self.current)
+                    prop_diags = messages(self, p)
+                    new_diags = list(
+                        difference(base_diags, prop_diags, ("type", "key", "severity", "file"))
+                    )
+                    critical_new = [
+                        d
+                        for d in new_diags
+                        if d.get("severity") == "error"
+                        or d.get("type")
+                        in ("compileError", "undefinedReference", "undefinedCitation", "duplicateLabel")
+                    ]
+                    if critical_new:
+                        return dict(recheck=True, reason="筛选后的 PDF 出现新增编译错误或未解析引用，请核对再应用。")
                     if not pages or pages[0] != pages[1] or pages != prior_pages:
                         return dict(recheck=True, reason="筛选后页数改变或无法确认，请复核分页。")
                     if shared:

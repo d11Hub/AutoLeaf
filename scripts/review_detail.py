@@ -53,7 +53,37 @@ def blocks(desk, record):
         for s in re.split(r"\n\s*\n", text)
         if s.strip()
     ]
-    metadata = map_blocks(doc, rows, precise=True)
+    # Reuse persistent blocks_cache.json on large documents (>12 pages) to avoid repeating map_blocks.
+    cache_path = desk.directory(record) / "blocks_cache.json"
+    pdf_hash = record["documents"][0].get("hash", "")
+    metadata = None
+    if len(rows) > 80 and cache_path.is_file():
+        try:
+            blob = json.loads(cache_path.read_text("utf8"))
+            if (
+                blob.get("parserVersion") == "1.5.0"
+                and blob.get("pdfHash") == pdf_hash
+                and len(blob.get("meta", [])) == len(rows)
+            ):
+                metadata = blob["meta"]
+        except (OSError, ValueError, KeyError):
+            metadata = None
+    if metadata is None:
+        metadata = map_blocks(doc, rows, precise=len(rows) <= 80)
+        if len(rows) > 80:
+            try:
+                from tex_base import write_json
+
+                write_json(
+                    cache_path,
+                    dict(
+                        parserVersion="1.5.0",
+                        pdfHash=pdf_hash,
+                        meta=[{k: v for k, v in m.items() if k != "wordSpans"} for m in metadata],
+                    ),
+                )
+            except OSError:
+                pass
     sources = {}
     gpaths = []
     for inc in sorted(included):
@@ -665,13 +695,29 @@ def revision_parts(
         ext = Path(file).suffix.lower()
         is_media = any(e.get("media") for e in items) or ext in _PREVIEW_MEDIA_EXTS
         is_code = (not any(indices)) and (ext not in _TEX_EXTS) and not is_media
-        is_preamble = (not any(indices)) and (ext in _TEX_EXTS) and not is_media
+        is_tex_unmapped = (not any(indices)) and (ext in _TEX_EXTS) and not is_media
+        is_preamble = False
+        if is_tex_unmapped:
+            # Only edits strictly before \begin{document} in the main file count as preamble.
+            if file == desk.mains[0] and record_pair:
+                main_path = desk.directory(record_pair[0]) / "source" / file
+                if main_path.is_file():
+                    m_txt = main_path.read_text("utf-8-sig", errors="replace")
+                    bd = m_txt.find(r"\begin{document}")
+                    bd_line = m_txt.count("\n", 0, bd) + 1 if bd >= 0 else 0
+                    first_ln = items[0].get("line") or items[0].get("newLine") or 0
+                    if bd_line and first_ln <= bd_line:
+                        is_preamble = True
+            elif file == desk.mains[0] and (items[0].get("line") or 999) <= 40:
+                is_preamble = True
         if is_media:
             op = "media"
         elif is_code:
             op = "code"
         elif is_preamble:
             op = "preamble"
+        elif is_tex_unmapped:
+            op = "unmapped"
         elif indices[0] and not indices[1]:
             op = "delete"
         elif indices[1] and not indices[0]:
@@ -682,11 +728,20 @@ def revision_parts(
             row.get("float", {}).get("name")
             or row.get("section")
             or (
-                {"table": "独立表格", "box": "文本框", "equation": "公式", "verbatim": "代码块", "list": "列表"}.get(
-                    src.get("kind"), "正文"
-                )
+                {
+                    "table": "独立表格",
+                    "box": "文本框",
+                    "equation": "公式",
+                    "verbatim": "代码块",
+                    "list": "列表",
+                    "glossary": "符号表",
+                }.get(src.get("kind"), "正文")
                 if row
-                else (file if is_code or is_media else "导言区与全局排版")
+                else (
+                    file
+                    if is_code or is_media
+                    else ("导言区与全局排版" if is_preamble else f"{file} (正文未索引)")
+                )
             )
         )
         paragraphs = [
@@ -730,7 +785,7 @@ def revision_parts(
         media_preview = None
         if op == "media":
             media_preview = _media_preview(record_pair, file)
-        elif op in ("code", "preamble"):
+        elif op in ("code", "preamble", "unmapped"):
             code_diff = _code_diff(desk, record_pair, file, items)
         elif kind == "table":
             b_tbl = table_rows_from_raw(before_raw)
@@ -854,7 +909,24 @@ def detail(desk, req, pair=None):
                 isolated=isolated_mode,
                 page_changes=page_changes,
             )
-            unchanged_in_round = bool(previous and not edits and key not in removed and not response_only)
+            prev_resp = (
+                next(
+                    (g.get("responses", {}).get(cid) for g in desk.groups(a) if cid in g.get("ids", [])),
+                    None,
+                )
+                if previous
+                else None
+            )
+            unchanged_resp = bool(
+                previous
+                and response_only
+                and key not in removed
+                and prev_resp == response
+                and (response or {}).get("status") != "needsDecision"
+            )
+            unchanged_in_round = bool(
+                (previous and not edits and key not in removed and not response_only) or unchanged_resp
+            )
             if not parts:
                 hint = edits[0] if edits and (len(edits) == 1 or group.get("patches")) else {}
                 missing = [e["patchId"] for e in edits if e.get("patchId")]
@@ -864,14 +936,31 @@ def detail(desk, req, pair=None):
                     if response_only
                     else ("本轮无变化" if not edits else ("局部位置待确认" if origin else "项目排版"))
                 )
-                if unchanged_in_round:
-                    # Preserve readable area hint from group's files/patches in current proposal b.
+                if unchanged_in_round and not response_only:
+                    # Preserve human-readable chapter/section/float area from proposal b's indexed blocks.
                     b_patch = next(
                         (p for p in b.get("patches", []) if p.get("patchId") in set(group.get("patches", []))),
                         None,
                     )
                     if b_patch:
-                        fallback_area = f"{b_patch['file']}:L{b_patch.get('newLine') or b_patch.get('line', 1)}"
+                        b_line = b_patch.get("newLine") or b_patch.get("line", 1)
+                        matched_row = next(
+                            (
+                                r
+                                for r in versions[1]
+                                if r.get("source", {}).get("file") == b_patch["file"]
+                                and r["source"]["line"] <= b_line <= r["source"]["end"]
+                            ),
+                            None,
+                        )
+                        if matched_row:
+                            fallback_area = (
+                                matched_row.get("float", {}).get("name")
+                                or matched_row.get("section")
+                                or f"{b_patch['file']}:L{b_line}"
+                            )
+                        else:
+                            fallback_area = f"{b_patch['file']}:L{b_line}"
                     elif group.get("files"):
                         fallback_area = group["files"][0]
                 parts = [
@@ -916,8 +1005,15 @@ def detail(desk, req, pair=None):
                 if op == "delete":
                     located = bool(part["clips"][0])
                     approx = any(b.get("approx") for b in part["clips"][0])
-                elif op in ("code", "preamble", "media", "responseOnly", "unchanged"):
+                elif op in ("code", "media", "responseOnly", "unchanged"):
                     located = True
+                    approx = False
+                elif op == "preamble":
+                    located = True
+                    approx = False
+                elif op == "unmapped":
+                    # Never fake high-confidence PDF location when body .tex edits have empty clips!
+                    located = False
                     approx = False
                 elif op == "move":
                     located = bool(part["clips"][0] and part["clips"][1])
@@ -926,10 +1022,8 @@ def detail(desk, req, pair=None):
                     located = bool(part["clips"][1])
                     approx = any(b.get("approx") for b in part["clips"][1])
                 part["status"] = "located" if located else "unconfirmed"
-                if edits and op in ("modify", "add", "move") and (not located or approx):
-                    if "定位待确认" not in part["major"]:
-                        part["major"].append("定位待确认")
-                elif edits and op == "delete" and not located:
+                # Only genuinely unlocated items trigger "定位待确认" alarm (never approx_confirmed!).
+                if edits and op in ("modify", "add", "move", "delete", "unmapped") and not located:
                     if "定位待确认" not in part["major"]:
                         part["major"].append("定位待确认")
                 if consecutive and any(
@@ -938,7 +1032,11 @@ def detail(desk, req, pair=None):
                     for r in b.get("audit", {}).get("layoutRisks", [])
                 ):
                     part["major"].append("新增版式风险")
-                part["confidence"] = ("medium" if approx else "high") if located else "unknown"
+                part["confidence"] = (
+                    "source"
+                    if op in ("code", "preamble")
+                    else (("medium" if approx else "high") if located else "unknown")
+                )
             output.append(
                 dict(
                     id=key,
@@ -997,4 +1095,5 @@ def detail(desk, req, pair=None):
         pageChanges=page_changes,
         sync=anchors,
         direction=desk.language()[1],
+        hasTranslations=bool(desk.translations),
     )

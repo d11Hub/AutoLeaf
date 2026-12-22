@@ -4,6 +4,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 import zlib
 
@@ -226,6 +227,78 @@ Baseline---test & $|x|$ \\
         ]
         pos = position(rows, 0)
         self.assertLessEqual(pos["x"] + pos["w"], 0.52)
+
+    def test_large_thesis_cls_fls_tabularray_and_xml_sanitization(self):
+        # 1. XML 1.0 illegal control characters in pdftotext output must not crash layout_pages().
+        dirty_xml = b'<?xml version="1.0"?><doc><page width="595" height="842"><line><word xMin="10" yMin="10" xMax="50" yMax="20">Hello\x10World\x08</word></line></page></doc>'
+        with tempfile.TemporaryDirectory(dir=BASE / "work") as t:
+            snap = Path(t)
+            (snap / "build").mkdir()
+            (snap / "build/main.pdf").write_bytes(b"%PDF-1.4\n")
+            fake_desk = SimpleNamespace(
+                current=dict(documents=[dict(pdf="main.pdf")]),
+                directory=lambda r: snap,
+            )
+            with patch(
+                "alignment.subprocess.run",
+                return_value=SimpleNamespace(stdout=dirty_xml),
+            ):
+                pages = alignment.layout_pages(fake_desk)
+            self.assertEqual(len(pages), 1)
+
+        # 2. Custom .cls wrapper macros (\xchapter/\xsection), .fls discovery, chapter>section levels,
+        #    tabularray (tblr/longtblr), sidewaystable, and glossary entries must all parse generically.
+        with tempfile.TemporaryDirectory(dir=BASE / "work") as t:
+            snap = Path(t)
+            (snap / "source/ch").mkdir(parents=True)
+            (snap / "build").mkdir()
+            (snap / "source/mythesis.cls").write_text(
+                r"\newcommand{\xchapter}[2]{\chapter{#1}}" "\n"
+                r"\newcommand{\xsection}[2]{\section{#1}}" "\n",
+                "utf8",
+            )
+            (snap / "source/main.tex").write_text(
+                r"\documentclass{mythesis}" "\n"
+                r"\begin{document}" "\n"
+                r"\mybody{ch/c1,ch/c2}" "\n"
+                r"\end{document}" "\n",
+                "utf8",
+            )
+            (snap / "source/ch/c1.tex").write_text(
+                r"\xchapter{绪论}{Introduction}" "\n"
+                r"\xsection{研究背景}{Background}" "\n"
+                r"这里是中文正文段落，用于验证章节层级与语言识别。" "\n\n"
+                r"\begin{longtblr}[caption={性能对比表},label={tab:perf}]{colspec={ll}}" "\n"
+                r"\SetCell[c=1]{c} 模型 & 准确率 \\" "\n"
+                r"Ours & 96.5 \\" "\n"
+                r"\end{longtblr}" "\n",
+                "utf8",
+            )
+            (snap / "source/ch/c2.tex").write_text(
+                r"\xchapter{方法}{Method}" "\n"
+                r"\newglossaryentry{sym:fl}{name={$\mathcal{F}^L$},description={拉格朗日通量}}" "\n",
+                "utf8",
+            )
+            (snap / "build/main.fls").write_text(
+                "PWD " + str(snap / "build") + "\n"
+                "INPUT main.tex\n"
+                "INPUT ./ch/c1.tex\n"
+                "INPUT ./ch/c2.tex\n",
+                "utf8",
+            )
+            refs = []
+            body, included = read_text(snap, "main.tex", refs)
+            self.assertEqual(included, {"main.tex", "ch/c1.tex", "ch/c2.tex"})
+            self.assertIn("## 1. 绪论", body)
+            self.assertIn("## 1.1. 研究背景", body)
+            self.assertIn("## 2. 方法", body)
+            self.assertIn("Table. 性能对比表", body)
+            self.assertIn("| 模型 | 准确率 |", body)
+            self.assertIn("拉格朗日通量", body)
+            rows = table_rows_from_raw(
+                r"\begin{longtblr}[caption={性能对比表}]{colspec={ll}}\SetCell[c=1]{c} 模型 & 准确率 \\ Ours & 96.5 \\\end{longtblr}"
+            )
+            self.assertEqual(rows, [["模型", "准确率"], ["Ours", "96.5"]])
 
 
 class GeneralizationEndToEndTests(unittest.TestCase):

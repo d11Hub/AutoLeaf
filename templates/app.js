@@ -142,6 +142,117 @@ function immerse() {
   applyVisibility();
   texRender();
 }
+function warningHash(list) {
+  return (list || []).join("\n");
+}
+function alertDismissKey(kind, text) {
+  return "dismissed-alert-" + (data.current || "none") + "-" + kind + "-" + text.length + "-" + text.slice(0, 32);
+}
+function dismissAlert(key) {
+  sessionStorage.setItem(key, "1");
+  tx("alert").hidden = true;
+}
+function showDiagnostics() {
+  const diags = data.diagnostics || [];
+  const rawWarnings = current()?.documents[0]?.warnings || [];
+  const wHash = warningHash(rawWarnings);
+  const wKey = "ignored-warns-" + (data.current || "none") + "-" + wHash.length;
+  const ignored = sessionStorage.getItem(wKey) === "1";
+  const groups = { error: [], major: [], warning: [] };
+  if (diags.length) {
+    for (const d of diags) {
+      const sev = d.severity === "error" ? "error" : d.severity === "major" ? "major" : "warning";
+      groups[sev].push(d);
+    }
+  } else {
+    for (const msg of rawWarnings) groups.warning.push({ severity: "warning", message: msg });
+  }
+  const labels = { error: "编译错误", major: "显著排版溢出 / 关键告警", warning: "轻微编译提示" };
+  let body = "";
+  for (const sev of ["error", "major", "warning"]) {
+    if (!groups[sev].length) continue;
+    body +=
+      '<div class="diagGroup"><strong>' +
+      labels[sev] +
+      " (" +
+      groups[sev].length +
+      ")</strong><ul>" +
+      groups[sev]
+        .map(
+          (d) =>
+            "<li>" +
+            (d.file ? "<code>" + esc(d.file + (d.line ? ":L" + d.line : "")) + "</code> " : "") +
+            esc(d.message || d.raw || "") +
+            "</li>",
+        )
+        .join("") +
+      "</ul></div>";
+  }
+  if (!body) body = '<p class="muted">当前版本无编译警告。</p>';
+  showModal(
+    "编译诊断明细",
+    body,
+    btn(
+      ignored ? "恢复显示提示计数" : "忽略当前版本提示",
+      "toggleIgnoreWarnings('" + wKey + "')",
+      "outline",
+    ) + btn("关闭", "closeModal()", "primary"),
+    "drawer",
+  );
+}
+function toggleIgnoreWarnings(key) {
+  if (sessionStorage.getItem(key) === "1") sessionStorage.removeItem(key);
+  else sessionStorage.setItem(key, "1");
+  closeModal();
+  updateCompileAlerts();
+}
+function updateCompileAlerts() {
+  const rawWarnings = current()?.documents[0]?.warnings || [];
+  const wCount = (data.diagnostics || []).length || rawWarnings.length;
+  const wKey = "ignored-warns-" + (data.current || "none") + "-" + warningHash(rawWarnings).length;
+  const ignored = sessionStorage.getItem(wKey) === "1";
+  const warnPill =
+    !data.error && wCount && !ignored
+      ? ' <button type="button" class="warnPill" onclick="showDiagnostics()" title="查看编译诊断详情">' +
+        wCount +
+        " 条提示</button>"
+      : !data.error && wCount && ignored
+        ? ' <button type="button" class="warnPill mutedPill" onclick="showDiagnostics()" title="已忽略，点击可查看">已忽略提示</button>'
+        : "";
+  tx("compile").innerHTML =
+    icon(data.error ? "AlertTriangle" : "CircleCheck") +
+    (data.error ? "编译失败" : "编译成功") +
+    " · " +
+    esc(data.engine) +
+    warnPill;
+  // Only show the top #alert bar for actual compile errors or external disk changes (never for ordinary warnings).
+  const urgent = data.error
+    ? { kind: "err", text: data.error, dismissible: false }
+    : data.stale
+      ? { kind: "stale", text: "检测到外部修改，请在项目菜单中重新编译。", dismissible: true }
+      : null;
+  if (!urgent) {
+    tx("alert").hidden = true;
+    tx("alert").innerHTML = "";
+    return;
+  }
+  const dKey = alertDismissKey(urgent.kind, urgent.text);
+  if (urgent.dismissible && sessionStorage.getItem(dKey) === "1") {
+    tx("alert").hidden = true;
+    return;
+  }
+  tx("alert").hidden = false;
+  tx("alert").innerHTML =
+    '<span class="alertText">' +
+    esc(urgent.text) +
+    "</span>" +
+    (urgent.kind === "stale" ? btn("重新编译", "buildProject()", "link") : "") +
+    (urgent.dismissible
+      ? '<button type="button" class="alertClose" title="关闭提示" onclick="dismissAlert(\'' +
+        dKey +
+        "')\">×</button>"
+      : "");
+}
 async function refresh(reset = false) {
   const [view, inbox] = await Promise.all([api("view"), api("/api/comments")]);
   const old = data?.current,
@@ -171,19 +282,8 @@ async function refresh(reset = false) {
     icon("GitCompareArrows") +
     "修订审阅" +
     (data.proposal ? "<b>" + data.included.length + "</b>" : "");
-  tx("compile").innerHTML =
-    icon(data.error ? "AlertTriangle" : "CircleCheck") +
-    (data.error ? "编译失败" : "编译成功") +
-    " · " +
-    esc(data.engine);
   tx("saved").innerHTML = icon("Check") + "已保存";
-  const warning =
-    data.error ||
-    (data.stale
-      ? "检测到外部修改，请在项目菜单中重新编译。"
-      : current()?.documents[0].warnings.join(" · "));
-  tx("alert").hidden = !warning;
-  tx("alert").textContent = warning || "";
+  updateCompileAlerts();
   if (!current()) {
     tx("tex-page").textContent = "打开项目菜单查看编译信息。";
     return;
@@ -191,6 +291,7 @@ async function refresh(reset = false) {
   if (old !== data.current) {
     pinned = originPoint = null;
     focusedPid = "";
+    pdfOutline = [];
     texView.record = current();
     texView.page = 1;
     texView.focus = "";
@@ -223,19 +324,86 @@ function showTab(tab) {
   if (tab === "dual") drawDual();
   if (tab === "review") drawReview();
 }
+let pdfOutline = [];
+async function loadPdfOutline(doc) {
+  pdfOutline = [];
+  try {
+    const raw = await doc.getOutline();
+    if (!raw || !raw.length) {
+      drawOutline();
+      return;
+    }
+    const flat = [];
+    const resolvePage = async (dest) => {
+      try {
+        const target = typeof dest === "string" ? await doc.getDestination(dest) : dest;
+        if (Array.isArray(target) && target[0]) {
+          const idx = await doc.getPageIndex(target[0]);
+          return idx + 1;
+        }
+      } catch {}
+      return null;
+    };
+    const walk = async (items, depth) => {
+      for (const item of items) {
+        const page = await resolvePage(item.dest);
+        if (page && item.title) flat.push({ title: item.title.trim(), page, depth });
+        if (item.items?.length && depth < 2) await walk(item.items, depth + 1);
+      }
+    };
+    await walk(raw, 0);
+    pdfOutline = flat;
+    drawOutline();
+  } catch {
+    pdfOutline = [];
+  }
+}
+function jumpOutlinePage(page, idx) {
+  document
+    .querySelectorAll("#outline button")
+    .forEach((b) => b.classList.toggle("on", Number(b.dataset.outline) === idx));
+  turn(0, page);
+}
+function highlightOutlinePage(page) {
+  if (active !== "pdf" || !pdfOutline.length) return;
+  let match = -1;
+  for (let i = 0; i < pdfOutline.length; i++) {
+    if (pdfOutline[i].page <= page) match = i;
+  }
+  if (match < 0) return;
+  document
+    .querySelectorAll("#outline button")
+    .forEach((b) => b.classList.toggle("on", Number(b.dataset.outline) === match));
+}
 function drawOutline() {
+  if (active === "pdf" && pdfOutline.length) {
+    tx("outline").innerHTML = pdfOutline
+      .map((item, i) => {
+        const cls = item.depth >= 2 ? "subsection sub2" : item.depth === 1 ? "subsection" : "";
+        return btn(
+          esc(item.title),
+          "jumpOutlinePage(" + item.page + "," + i + ")",
+          cls,
+        ).replace("<button", '<button data-outline="' + i + '" title="第 ' + item.page + ' 页"');
+      })
+      .join("");
+    highlightOutlinePage(texView.page);
+    return;
+  }
   const label = data.direction === "中译英" ? "摘要" : "Abstract";
   tx("outline").innerHTML =
     data.rows
-      .map((r, i) =>
-        r.heading
-          ? btn(
-              esc(r.text === "Abstract" ? label : r.text),
-              "jump(" + i + ")",
-              /^\d+\.\d+/.test(r.text) ? "subsection" : i === 1 ? "on" : "",
-            ).replace("<button", '<button data-section="' + i + '"')
-          : "",
-      )
+      .map((r, i) => {
+        if (!r.heading) return "";
+        const sub2 = /^\d+\.\d+\.\d+/.test(r.text);
+        const sub1 = !sub2 && /^(?:\d+|[A-Z])\.\d+/.test(r.text);
+        const cls = sub2 ? "subsection sub2" : sub1 ? "subsection" : i === 1 ? "on" : "";
+        return btn(
+          esc(r.text === "Abstract" ? label : r.text),
+          "jump(" + i + ")",
+          cls,
+        ).replace("<button", '<button data-section="' + i + '"');
+      })
       .join("") || btn("首页", "turn(0,1)");
 }
 function jump(i) {
@@ -1292,7 +1460,7 @@ function goPDF(point) {
   texView.page = point.page;
   if (active !== "pdf") showTab("pdf");
   else texRender();
-  if (point.approx) draftNotice("已通过 SyncTeX 定位至公式附近。");
+  if (point.approx) draftNotice("已通过 SyncTeX 近似定位至此位置。");
 }
 function returnSource() {
   if (originPoint) goPDF(originPoint);

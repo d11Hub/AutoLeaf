@@ -144,8 +144,7 @@ def prepare_copy(desk, packet, base, request):
 def raster(pdf, number):
     page = str(number)
     ppm = subprocess.run(
-        [tool("pdftoppm"), "-scale-to", "1800", "-singlefile", "-f", page, "-l", page, "-"],
-        input=pdf.read_bytes(),
+        [tool("pdftoppm"), "-scale-to", "1800", "-singlefile", "-f", page, "-l", page, str(pdf)],
         capture_output=True,
         check=True,
         timeout=30,
@@ -356,6 +355,16 @@ def review_rows(desk, req):
     }
 
 
+def _layout_page_sig(page_elem):
+    """Fast structural digest of a pdftotext -bbox-layout page element for large-PDF prefiltering."""
+    parts = [page_elem.get("width", ""), page_elem.get("height", "")]
+    for w in page_elem.findall(".//{*}word"):
+        parts.append(
+            f"{w.text or ''}|{w.get('xMin', '')[:5]}|{w.get('yMin', '')[:5]}|{w.get('xMax', '')[:5]}|{w.get('yMax', '')[:5]}"
+        )
+    return digest("\x1f".join(parts).encode())
+
+
 def audit(desk, record, *, scan_pages=True):
     from quality import summarize, layout_pages
 
@@ -364,13 +373,39 @@ def audit(desk, record, *, scan_pages=True):
     pages = list(map(len, layouts))
     ensure(all(pages), "无法读取 PDF 页数。")
     changed = []
-    for n in range(1, max(pages) + 1) if scan_pages else ():
-        if n <= min(pages):
-            hashes = [page_hash(pdf_path(desk, r), n) for r in versions]
-            ensure(all(hashes), "PDF 渲染失败。")
-            if hashes[0] == hashes[1]:
-                continue
-        changed.append(n)
+    if scan_pages:
+        total = max(pages)
+        common = min(pages)
+        if total <= 12:
+            candidates = list(range(1, total + 1))
+        else:
+            # Prefilter large PDFs by fast XML layout digest + pages whose embedded media changed.
+            cand_set = set(range(common + 1, total + 1))
+            for n in range(1, common + 1):
+                if _layout_page_sig(layouts[0][n - 1]) != _layout_page_sig(layouts[1][n - 1]):
+                    cand_set.add(n)
+            changed_media = {
+                f
+                for f in set(versions[0]["files"]) | set(versions[1]["files"])
+                if versions[0]["files"].get(f) != versions[1]["files"].get(f)
+                and Path(f).suffix.lower() in {".pdf", ".png", ".jpg", ".jpeg", ".eps", ".webp"}
+            }
+            if changed_media:
+                from review_detail import blocks as review_blocks
+
+                for rec in versions:
+                    for row in review_blocks(desk, rec):
+                        if row.get("float", {}).get("assets", set()) & changed_media:
+                            for loc in row.get("location", []):
+                                cand_set.add(loc["page"])
+            candidates = sorted(cand_set)
+        for n in candidates:
+            if n <= common:
+                hashes = [page_hash(pdf_path(desk, r), n) for r in versions]
+                ensure(all(hashes), "PDF 渲染失败。")
+                if hashes[0] == hashes[1]:
+                    continue
+            changed.append(n)
     return dict(pages=pages, changedPages=changed, **summarize(desk, versions, layouts))
 
 

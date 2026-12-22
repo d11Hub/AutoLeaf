@@ -1,4 +1,5 @@
 """Readable LaTeX paragraphs, SyncTeX hints and conservative quote matching."""
+import gzip
 import re
 import subprocess
 import unicodedata
@@ -28,7 +29,127 @@ def strip_comments(raw):
     return _COMMENT_ZONE.sub(repl, raw)
 
 
-def expand(root, main, origins=None):
+def _synctex_file_order(build_dir, main, candidates):
+    """Map project .tex files to their first physical page in main.synctex(.gz)."""
+    if not build_dir or not candidates:
+        return {}
+    pdf = (build_dir / main).with_suffix(".pdf")
+    target = pdf.with_suffix(".synctex.gz") if pdf.with_suffix(".synctex.gz").is_file() else pdf.with_suffix(".synctex")
+    if not target.is_file():
+        return {}
+    tags = {}
+    first_page = {}
+    page = 0
+    try:
+        opener = gzip.open if target.suffix == ".gz" else open
+        with opener(target, "rt", encoding="utf-8", errors="replace") as fh:
+            for raw in fh:
+                if not raw:
+                    continue
+                c0 = raw[0]
+                if c0 == "I" and raw.startswith("Input:"):
+                    parts = raw.rstrip("\r\n").split(":", 2)
+                    if len(parts) == 3:
+                        raw_p = parts[2].replace("\\", "/").replace("/./", "/")
+                        matches = [rel for rel in candidates if raw_p.endswith("/" + rel) or raw_p == rel]
+                        if matches:
+                            tags[parts[1]] = max(matches, key=len)
+                elif c0 == "{":
+                    num = raw[1:].strip()
+                    if num.isdigit():
+                        page = int(num)
+                elif c0 == "}":
+                    page = 0
+                elif page and tags and c0 in "[ (hvgxk$":
+                    comma = raw.find(",")
+                    if comma > 1:
+                        rel = tags.get(raw[1:comma])
+                        if rel and rel not in first_page:
+                            first_page[rel] = page
+    except (OSError, ValueError, EOFError):
+        return {}
+    return first_page
+
+
+def _fls_tex_inputs(root, build_dir, main):
+    """Discover project-local .tex files actually read by TeX from build/<main>.fls."""
+    if not build_dir:
+        return []
+    fls = (build_dir / main).with_suffix(".fls")
+    if not fls.is_file():
+        return []
+    root_res = root.resolve()
+    build_res = build_dir.resolve()
+    seen = []
+    seen_set = set()
+    try:
+        for line in fls.read_text("utf-8", errors="replace").splitlines():
+            if not line.startswith("INPUT "):
+                continue
+            raw_p = line[6:].strip().replace("\\", "/")
+            if not raw_p.lower().endswith(".tex"):
+                continue
+            cand_path = Path(raw_p)
+            rel = None
+            if not cand_path.is_absolute():
+                # Relative to build_dir (which mirrors source root)
+                normed = _norm_posix(raw_p)
+                candidate = (root_res / normed).resolve()
+                if candidate.is_relative_to(root_res) and candidate.is_file():
+                    rel = candidate.relative_to(root_res).as_posix()
+            else:
+                try:
+                    c_res = cand_path.resolve()
+                    if c_res.is_relative_to(build_res):
+                        sub = c_res.relative_to(build_res).as_posix()
+                        candidate = (root_res / sub).resolve()
+                        if candidate.is_relative_to(root_res) and candidate.is_file():
+                            rel = candidate.relative_to(root_res).as_posix()
+                    elif c_res.is_relative_to(root_res) and c_res.is_file():
+                        rel = c_res.relative_to(root_res).as_posix()
+                except OSError:
+                    pass
+            if rel and rel not in seen_set:
+                seen_set.add(rel)
+                seen.append(rel)
+    except OSError:
+        return []
+    return seen
+
+
+def _discover_heading_aliases(root, preamble):
+    """Discover template wrapper macros (e.g. \\xchapter, \\xsection) that delegate to standard headings."""
+    aliases = {}  # macro_name -> base_cmd ('chapter'|'section'|'subsection'|'subsubsection')
+    sources = [preamble]
+    cls_match = re.search(r"\\documentclass(?:\[[^\]]*\])?\s*\{([^{}]+)\}", preamble)
+    if cls_match:
+        cls_name = cls_match[1].strip()
+        cls_file = root / (cls_name if cls_name.endswith(".cls") else cls_name + ".cls")
+        if cls_file.is_file():
+            try:
+                sources.append(strip_comments(cls_file.read_text("utf-8-sig", errors="replace")))
+            except OSError:
+                pass
+    def_pat = re.compile(
+        r"\\(?:(?:re)?newcommand|NewDocumentCommand|DeclareDocumentCommand|ProvideDocumentCommand)\*?\s*\{?\\([A-Za-z@]+)\}?"
+    )
+    for src in sources:
+        for m in def_pat.finditer(src):
+            name = m[1]
+            if name in ("chapter", "section", "subsection", "subsubsection", "paragraph"):
+                continue
+            window = src[m.end() : m.end() + 450]
+            # Find balanced definition body (skip optional arg specs like [2] or {m m})
+            base_m = re.search(r"\\(chapter|subsubsection|subsection|section)\b", window)
+            if base_m:
+                # Avoid false positives from formatting/counter hooks that aren't heading wrappers.
+                lower_n = name.lower()
+                if any(tok in lower_n for tok in ("chapter", "section", "appendix", "abstract")):
+                    aliases.setdefault(name, base_m[1])
+    return aliases
+
+
+def expand(root, main, origins=None, build_dir=None):
     included = set()
     base = (root / main).parent
     chunks = []
@@ -63,6 +184,46 @@ def expand(root, main, origins=None):
         append(raw[pos:], pos)
 
     visit(root / main, set())
+    # Compiler ground-truth fallback: discover .tex files loaded indirectly by custom .cls macros
+    # (e.g. \thesisbody{...}, \thesisappendix{...}) and order them by SyncTeX first physical page.
+    if build_dir is None:
+        maybe_build = root.parent / "build"
+        if maybe_build.is_dir():
+            build_dir = maybe_build
+    fls_files = _fls_tex_inputs(root, build_dir, main)
+    missing = [rel for rel in fls_files if rel not in included]
+    if missing:
+        page_order = _synctex_file_order(build_dir, main, set(missing))
+        missing.sort(key=lambda r: (page_order.get(r, 10**9), fls_files.index(r)))
+        joined = "".join(chunks)
+        end_doc = joined.rfind(r"\end{document}")
+        tail_chunks = []
+        tail_origins = [] if origins is not None else None
+        if end_doc >= 0:
+            # Insert discovered body files cleanly before \end{document}.
+            saved_tail = joined[end_doc:]
+            saved_tail_origins = origins[end_doc:] if origins is not None else None
+            chunks = [joined[:end_doc], "\n\n"]
+            if origins is not None:
+                del origins[end_doc:]
+                last_o = origins[-1] if origins else (main, 1)
+                origins.extend([last_o, last_o])
+            for rel in missing:
+                visit(root / rel, set())
+                chunks.append("\n\n")
+                if origins is not None:
+                    last_o = origins[-1] if origins else (rel, 1)
+                    origins.extend([last_o, last_o])
+            chunks.append(saved_tail)
+            if origins is not None and saved_tail_origins is not None:
+                origins.extend(saved_tail_origins)
+        else:
+            for rel in missing:
+                chunks.append("\n\n")
+                if origins is not None:
+                    last_o = origins[-1] if origins else (rel, 1)
+                    origins.extend([last_o, last_o])
+                visit(root / rel, set())
     return "".join(chunks), included
 
 
@@ -247,9 +408,11 @@ def plain(s):
         "",
         s,
     )
+    s = re.sub(r"\\SetCell(?:\[[^\]]*\])?\s*\{[^{}]*\}", "", s)
+    s = re.sub(r"\\SetRow(?:\[[^\]]*\])?\s*\{[^{}]*\}", "", s)
     for _ in range(8):
         s, n = re.subn(
-            r"\\(?:textbf|emph|textrm|textit|textsf|texttt|textsc|textsl|textnormal|textup|underline|mbox|mathrm|mathbf|url|textcolor\{[^{}]*\}|multicolumn\{[^{}]*\}\{[^{}]*\})\s*\{([^{}]*)\}",
+            r"\\(?:textbf|emph|textrm|textit|textsf|texttt|textsc|textsl|textnormal|textup|underline|mbox|mathrm|mathbf|bm|url|textcolor\{[^{}]*\}|multicolumn\{[^{}]*\}\{[^{}]*\})\s*\{([^{}]*)\}",
             r"\1",
             s,
         )
@@ -275,7 +438,7 @@ def plain(s):
     return s.strip()
 
 
-TABLE = r"tabular\*?|tabularx|tabulary|longtable"
+TABLE = r"tabular\*?|tabularx|tabulary|longtable|tblr|longtblr"
 EQUATION_ENVS = (
     "equation",
     "equation*",
@@ -304,6 +467,27 @@ THEOREM_ENVS = (
     "example",
     "assumption",
 )
+
+
+def _extract_tblr_meta(body):
+    """Extract caption and label from tabularray [caption={...}, label={...}] optional options."""
+    stripped = body.lstrip()
+    if not stripped.startswith("["):
+        return "", ""
+    off = len(body) - len(stripped)
+    opts, end = argument(body, off, "[", "]")
+    if end == off:
+        return "", ""
+    cap, lab = "", ""
+    cm = re.search(r"\bcaption\s*=\s*", opts)
+    if cm:
+        rest = opts[cm.end() :]
+        cap = argument(rest, 0)[0] if rest.startswith("{") else rest.split(",", 1)[0].strip()
+    lm = re.search(r"\blabel\s*=\s*", opts)
+    if lm:
+        rest = opts[lm.end() :]
+        lab = argument(rest, 0)[0] if rest.startswith("{") else rest.split(",", 1)[0].strip()
+    return cap.strip(), lab.strip()
 
 
 def parse_table_rows(env, body):
@@ -370,20 +554,24 @@ def _bib_text(body):
 
 def read_text(folder, main, refs=None):
     origins = [] if refs is not None else None
-    text, included = expand(folder / "source", main, origins)
-    aux = (folder / "build" / main).with_suffix(".aux")
+    build_dir = folder / "build"
+    text, included = expand(folder / "source", main, origins, build_dir=build_dir)
+    aux = (build_dir / main).with_suffix(".aux")
     labels, cites = {}, {}
-    for file in [aux] + [(folder / "build" / p).with_suffix(".aux") for p in included if p != main]:
+    for file in [aux] + [(build_dir / p).with_suffix(".aux") for p in included if p != main]:
         if file.is_file():
             data = file.read_text("utf8", errors="replace")
             labels.update(re.findall(r"\\newlabel\{([^}]+)\}\{\{([^{}]*)\}", data))
             cites.update(re.findall(r"\\bibcite\{([^}]+)\}\{([^{}]*)\}", data))
+            for key in re.findall(r"\\abx@aux@cite(?:\[\d+\])?\{([^{}]+)\}", data):
+                cites.setdefault(key.strip(), key.strip())
     start = text.find(r"\begin{document}")
     start = start + len(r"\begin{document}") if start >= 0 else 0
     stop = text.find(r"\end{document}", start)
     stop = len(text) if stop < 0 else stop
     preamble = text[:start]
     macros = extract_macros(preamble)
+    heading_aliases = _discover_heading_aliases(folder / "source", preamble)
     title_match = re.search(r"\\title(?:\[[^\]]*\])?\s*(?=\{)", text)
     title_text = ""
     title_span = None
@@ -399,18 +587,37 @@ def read_text(folder, main, refs=None):
     )
     box_envs = tbox_aliases | thm_aliases
     env_list = (
-        [TABLE, r"table\*?", r"figure\*?", "thebibliography"]
+        [
+            TABLE,
+            r"table\*?",
+            r"sidewaystable\*?",
+            r"figure\*?",
+            r"sidewaysfigure\*?",
+            "thebibliography",
+            "chineseabstract",
+            "englishabstract",
+        ]
         + [re.escape(e) for e in (*EQUATION_ENVS, *VERBATIM_ENVS, *LIST_ENVS)]
         + [re.escape(e) for e in sorted(box_envs)]
     )
+    head_cmds = ["chapter", "(?:sub)*section", "paragraph"] + [
+        re.escape(k) for k in sorted(heading_aliases, key=len, reverse=True)
+    ]
     pattern = re.compile(
         r"\\begin\{(" + "|".join(env_list) + r")\}(.*?)\\end\{\1\}"
-        r"|\\(chapter|(?:sub)*section|paragraph)(\*?)(?:\[[^]]*\])?\s*(?=\{)"
-        r"|\\(begin|end)\{abstract\}|\n\s*\n",
+        r"|\\(" + "|".join(head_cmds) + r")(\*?)(?:\[[^]]*\])?\s*(?=\{)"
+        r"|\\(begin|end)\{abstract\}|\\(appendix)\b|\\(newglossaryentry)\s*(?=\{)|\n\s*\n",
         re.S,
+    )
+    has_chapters = bool(
+        re.search(
+            r"\\(?:" + "|".join(["chapter"] + [re.escape(k) for k, v in heading_aliases.items() if v == "chapter"]) + r")\*?(?:\[[^\]]*\])?\s*\{",
+            text[start:stop],
+        )
     )
     result = []
     counts = [0] * 4
+    in_appendix = False
 
     def emit(s, left, right, kind):
         s = s.strip()
@@ -451,7 +658,7 @@ def read_text(folder, main, refs=None):
             s,
         )
         return re.sub(
-            r"\\cite[pt]?\{([^{}]+)\}",
+            r"\\(?:cite[pt]?|parencite|textcite|autocite|footcite)\*?(?:\[[^\]]*\])*\{([^{}]+)\}",
             lambda m: "[" + ", ".join(cites.get(k.strip(), k.strip()) for k in m[1].split(",")) + "]",
             s,
         )
@@ -475,25 +682,72 @@ def read_text(folder, main, refs=None):
         if not m:
             break
         pos = m.end()
-        if m[3]:
-            cmd = m[3]
+        if m[6]:
+            in_appendix = True
+            counts = [0] * 4
+        elif m[7]:
+            # \newglossaryentry{key}{name=..., description=...}
+            gkey, p1 = argument(text, pos)
+            gbody, p2 = argument(text, p1)
+            if p2 > pos:
+                pos = p2
+                nm = re.search(r"\bname\s*=\s*", gbody)
+                dm = re.search(r"\bdescription\s*=\s*", gbody)
+                gname = (
+                    (argument(gbody[nm.end() :], 0)[0] if gbody[nm.end() :].startswith("{") else gbody[nm.end() :].split(",", 1)[0])
+                    if nm
+                    else gkey
+                )
+                gdesc = (
+                    (argument(gbody[dm.end() :], 0)[0] if gbody[dm.end() :].startswith("{") else gbody[dm.end() :].split(",", 1)[0])
+                    if dm
+                    else ""
+                )
+                emit(f"{plain(resolve(gname))}: {plain(resolve(gdesc))}".strip(": "), end, pos, "glossary")
+        elif m[3]:
+            raw_cmd = m[3]
+            cmd = heading_aliases.get(raw_cmd, raw_cmd)
             heading_raw, next_pos = argument(text, pos)
             if next_pos > pos:
                 pos = next_pos
+                # Skip second bilingual title argument for template wrappers like \xchapter{中文}{English}.
+                if raw_cmd in heading_aliases:
+                    _, second_pos = argument(text, pos)
+                    if second_pos > pos:
+                        pos = second_pos
                 heading_clean = plain(resolve(heading_raw))
                 if cmd == "paragraph":
                     emit("## " + heading_clean, end, pos, "heading")
                 else:
-                    level = 0 if cmd == "chapter" else min(3, cmd.count("sub"))
+                    if has_chapters:
+                        level = 0 if cmd == "chapter" else min(3, 1 + cmd.count("sub"))
+                    else:
+                        level = 0 if cmd == "chapter" else min(3, cmd.count("sub"))
                     counts[level] += 1
                     for k in range(level + 1, 4):
                         counts[k] = 0
-                    prefix = "" if m[4] else ".".join(map(str, counts[: level + 1])) + ". "
+                    if m[4]:
+                        prefix = ""
+                    elif in_appendix and level == 0:
+                        prefix = chr(ord("A") + max(0, counts[0] - 1)) + ". "
+                    elif in_appendix and has_chapters:
+                        parts_num = [chr(ord("A") + max(0, counts[0] - 1))] + [
+                            str(c) for c in counts[1 : level + 1]
+                        ]
+                        prefix = ".".join(parts_num) + ". "
+                    else:
+                        prefix = ".".join(map(str, counts[: level + 1])) + ". "
                     emit("## " + prefix + heading_clean, end, pos, "heading")
         elif m[5] == "begin":
             emit("## Abstract", end, pos, "heading")
         elif m[1]:
             env = m[1]
+            if env in ("chineseabstract", "englishabstract"):
+                emit("## 摘要" if env == "chineseabstract" else "## Abstract", end, end + len(env) + 8, "heading")
+                inner = plain(resolve(m[2]))
+                if inner:
+                    emit(inner, end, pos, "paragraph")
+                continue
             if env in VERBATIM_ENVS:
                 code_body = m[2]
                 if env in ("lstlisting", "minted"):
@@ -531,7 +785,14 @@ def read_text(folder, main, refs=None):
             elif env == "thebibliography":
                 emit(_bib_text(body), end, pos, "bibliography")
             else:
-                figure = env.startswith("figure")
+                figure = env.startswith(("figure", "sidewaysfigure"))
+                if env == "longtblr":
+                    tcap, tlab = _extract_tblr_meta(body)
+                    tnum = labels.get(tlab, number) if tlab else number
+                    if tcap:
+                        emit(("Table " + tnum + ". " if tnum else "Table. ") + plain(tcap), end, pos, "table")
+                    emit(table_text(env, body), end, pos, "table")
+                    continue
                 cap = re.search(r"\\caption(?:\[[^]]*\])?\s*", body)
                 if cap:
                     caption, tail = argument(body, cap.end())
@@ -539,7 +800,7 @@ def read_text(folder, main, refs=None):
                     emit(prefix + plain(caption), end, pos, "figure" if figure else "table")
                     body = body[: cap.start()] + body[tail:]
                 if not figure:
-                    if env in ("table", "table*"):
+                    if env in ("table", "table*", "sidewaystable", "sidewaystable*"):
                         for tab in re.finditer(
                             r"\\begin\{(" + TABLE + r")\}(.*?)\\end\{\1\}", body, re.S
                         ):

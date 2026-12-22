@@ -3,7 +3,7 @@ name: autoleaf
 description: "AutoLeaf 本地 LaTeX 论文工作台。打开论文项目或 ZIP、编译 PDF、在 PDF 上收集批注、双语对照与术语管理、根据任务编号或最新批注在当前对话修改整个项目副本并生成可审核的修订稿，支持图表、排版、脚本、版本对比与恢复。"
 license: MIT
 metadata:
-  version: "1.4.0"
+  version: "1.5.0"
 ---
 
 # AutoLeaf

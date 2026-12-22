@@ -75,7 +75,7 @@ Click **双语对照** on any PDF comment to jump directly to the aligned paragr
 
 Requirements: **Python 3.10+**, a TeX distribution (`latexmk`, `synctex`, and `xelatex` / `pdflatex`), and Poppler (`pdftotext`, `pdftoppm`). The bundled demo uses XeLaTeX and `newtx` fonts (regenerating its figures additionally uses NumPy, Matplotlib, and scikit-learn).
 
-Clone the repository or extract the [release ZIP](https://github.com/d11Hub/AutoLeaf/releases/download/v1.4.0/autoleaf-1.4.0.zip) so that `autoleaf/SKILL.md` sits inside your client's skills directory:
+Clone the repository or extract the [release ZIP](https://github.com/d11Hub/AutoLeaf/releases/download/v1.5.0/autoleaf-1.5.0.zip) so that `autoleaf/SKILL.md` sits inside your client's skills directory:
 
 ```sh
 git clone https://github.com/d11Hub/AutoLeaf.git "$HOME/.codex/skills/autoleaf"
