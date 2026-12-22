@@ -4,17 +4,21 @@
 
 **Vibe LaTeX Is All You Need.**
 
-Select text or draw boxes directly on a compiled PDF, send the annotations to your active AI agent session, and inspect every rebuilt change in a clean visual review workbench before writing approved edits back to your LaTeX project.
+**Comment on the PDF. Let your current agent edit the LaTeX project.** Select a sentence to clarify a claim, or draw a box around three plots to stack them vertically. Review the rebuilt paper before you apply any edits.
 
-[中文首页](README.md) · [Illustrated Guide (Chinese)](docs/guide.md) · [Example Project](demo-ml/) · [MIT License](LICENSE)
+[中文](README.md) · [Install](#install) · [Guide in Chinese](docs/guide.md) · [ML example](demo-ml/) · [Download 1.5.0](https://github.com/d11Hub/AutoLeaf/releases/tag/v1.5.0)
 
-**Bring your own agent · Zero extra API keys.** Works with Codex, Claude Code, Antigravity, or any local agent that can read/write files and run commands. AutoLeaf runs on pure Python standard library with zero third-party Python dependencies. Writing and translation stay inside your current chat session using your existing model and context. The UI is in Chinese and supports both English and Chinese manuscripts.
+[Watch the 1:57 walkthrough · 1080p / Mandarin with English and Chinese subtitles](https://github.com/d11Hub/AutoLeaf/releases/download/v1.5.0/AutoLeaf-1.5-ZH-EN.mp4)
 
----
+![From PDF selections and boxes to individual review decisions](docs/images/overview.gif)
+
+[Download this clip · MP4](https://github.com/d11Hub/AutoLeaf/releases/download/v1.5.0/overview.mp4)
+
+<a id="install"></a>
 
 ## Ask your agent to install AutoLeaf
 
-Paste this prompt into your active agent chat:
+Paste this into **Codex, Claude Code, Antigravity** or another agent that can edit local files, run commands and reach localhost. Keep your current model and reasoning settings. AutoLeaf needs no separate API key. The interface is in Chinese.
 
 ```text
 Install AutoLeaf from https://github.com/d11Hub/AutoLeaf for this agent.
@@ -26,77 +30,60 @@ After successful verification, end your reply with these two lines.
 to support continued development and maintenance!
 ```
 
----
-
-## Interactive Revision Review
-
-Once your agent submits a proposal, open **修订审阅** to inspect every annotation at a glance—seeing **what changed, why it changed, and how it renders** in seconds:
-
-![Interactive revision review walkthrough: inline word diffs, bilingual comparison, changed-rows-only table diff, KaTeX equations, script source diff, AI replies, targeted redo, and full PDF semantic highlights](docs/images/compare.gif)
-
-- **Prose edits**: A single global impact summary tracks word/character counts, pages, figures, and tables. Each card shows an inline red/green word diff strip (**改动速览**), before/after PDF crops, and expandable English–Chinese parallel text.
-- **Table edits**: Long tables and `booktabs` tables display **only the modified rows** by default with cell-level highlights, plus a one-click toggle to expand the full table.
-- **Equations**: Side-by-side KaTeX math rendering alongside compiled PDF excerpts, with automatic formula verification during partial acceptance.
-- **Figures, scripts & preamble**: External images render side-by-side; plotting scripts (`.py`, `.r`, etc.) and preamble/layout edits show clean unified source diffs and affected page numbers.
-- **Verification-only replies**: When a comment requires checking rather than editing, the agent can submit a dedicated **AI 核对答复** (`keep` / `partial` / `needsDecision`) that closes cleanly without touching source files.
-- **Patch-level approval & multi-round redo**: Independent edits inside the same file, paragraph, or table stay isolated for individual **Accept / Reject / Redo** decisions. Switch to **完整 PDF** anytime for synchronized side-by-side reading with semantic highlights.
-
----
-
-## Four-step revision workflow
-
-1. **Annotate the PDF.** Highlight prose or use **框选批注** to draw a box around figures, tables, or equations, then save your comments.
-2. **Send to your active session.** Check the target comments and click **复制修订指令**, then paste it into your agent chat (keep the local workbench running). The agent edits an isolated working copy and runs pre-submit build and layout checks.
-3. **Review and iterate.** Accept, reject, or request targeted revisions per comment group. Each redo can start from either the current proposal or the official baseline, and round-to-round comparison partitions items into *Changed*, *Withdrawn*, and *Unchanged*.
-4. **Apply with snapshots.** Click **应用修改** to write only accepted patches back to your project and auto-migrate remaining annotations. Download any snapshot's PDF or source ZIP—or restore an earlier version—from **项目与版本**.
-
-![Box-select a figure panel in the PDF, write a comment and save it](docs/images/annotate.gif)
-
----
-
-## Built for real-world LaTeX
-
-| Capability | How AutoLeaf handles it |
-| --- | --- |
-| **Diverse LaTeX projects** | Supports multi-file `\input` / `\include` / `\subfile`, two-column conference papers (column-aware reading order and figure/table bounds), `\graphicspath` and extensionless `\includegraphics`, `longtable` / `tabularx`, `tcolorbox`, `lstlisting` / `\verb` (`%`-safe), macros, and theorem environments. |
-| **Token-level patches & structural ops** | LaTeX-aware token diffing immune to CRLF/LF noise; automatically models modifications, insertions, deletions, cross-section moves, paragraph splits/merges, external media swaps, script edits, and preamble updates. |
-| **Multi-round safety** | Rebinds untouched patch groups during same-line redos to prevent submission deadlocks; partial acceptance checks compiler warnings, page counts, formulas, and table digests before applying. |
-| **Bilingual view & locked glossary** | Paragraph-aligned English–Chinese reading with two-way PDF navigation, locked terminology, and incremental translation of only missing or edited paragraphs. |
-
-### Two-way PDF & bilingual navigation
-
-Click **双语对照** on any PDF comment to jump directly to the aligned paragraph and glossary, then return to the exact PDF location:
-
-![Jump from a PDF comment to the aligned bilingual paragraph, inspect the glossary, and return to the PDF](docs/images/translate.gif)
-
----
-
-## Manual setup
-
-Requirements: **Python 3.10+**, a TeX distribution (`latexmk`, `synctex`, and `xelatex` / `pdflatex`), and Poppler (`pdftotext`, `pdftoppm`). The bundled demo uses XeLaTeX and `newtx` fonts (regenerating its figures additionally uses NumPy, Matplotlib, and scikit-learn).
-
-Clone the repository or extract the [release ZIP](https://github.com/d11Hub/AutoLeaf/releases/download/v1.5.0/autoleaf-1.5.0.zip) so that `autoleaf/SKILL.md` sits inside your client's skills directory:
-
-```sh
-git clone https://github.com/d11Hub/AutoLeaf.git "$HOME/.codex/skills/autoleaf"
-```
-
-Start the bundled demo directly from the repository root (keep the terminal open while reviewing):
-
-```sh
-python -B -X utf8 scripts/viewer.py serve --demo --open
-```
-
-Or ask your agent to open your own paper folder or Overleaf source ZIP:
+For your own project, give the agent a directory or source ZIP, the entry file and the engine.
 
 ```text
-Use AutoLeaf to open /path/to/paper with main.tex as the entry point and XeLaTeX as the engine.
+Open D:\Papers\my-paper with AutoLeaf using main.tex and XeLaTeX. Send me the local URL and wait for comments.
 ```
 
----
+## Try a revision with the machine learning example
 
-## Privacy, security & credits
+### 1　Mark up text and layout on the PDF
 
-- AutoLeaf binds strictly to loopback (`127.0.0.1`). Compilation, PDF alignment, and snapshot storage stay local; writing and translation run in your active agent session under its own model and data settings.
-- The gitignored `work/` directory stores working copies, comments, translation caches, and snapshots—back it up before replacing an installation. Compilation disables shell escape; compile only trusted projects.
-- AutoLeaf builds on [Scientific Project Viewer](https://github.com/deathcats4/scientific-project-viewer) and retains the original MIT license and notice. Bundled assets include [PDF.js](templates/pdfjs/LICENSE), [KaTeX](templates/katex/LICENSE), and [Lucide](templates/ICONS-LICENSE.txt). The bundled demo paper uses simulated data.
+Select the first sentence and click 添加批注 (add comment). Ask the agent to name the metric that improved. Cancel in the sidebar if you selected the wrong words. Use 框选批注 (box select) to enclose all three plots and ask for a vertical stack with the caption on the right. Save each request separately.
+
+![Select, cancel, reselect and box a figure](docs/images/annotate.gif)
+
+[Download this clip · MP4](https://github.com/d11Hub/AutoLeaf/releases/download/v1.5.0/annotate.mp4)
+
+### 2　Check a translation without losing your place
+
+Open 双语对照 (bilingual view) from a selection or a comment and jump back to the PDF. Lock **Random forest → 随机森林** in the glossary so your agent receives the preferred term for both translation and revision. Add comments on the PDF only.
+
+![Jump to the aligned paragraph, return and lock a term](docs/images/bilingual.gif)
+
+[Download this clip · MP4](https://github.com/d11Hub/AutoLeaf/releases/download/v1.5.0/bilingual.mp4)
+
+### 3　Send the selected requests to your current chat
+
+Click 复制修订指令 (copy revision instructions), paste into the agent chat and send. Keep the workbench open. The agent edits a project copy, including figures and plotting scripts when needed, then compiles and submits a proposal. Resolve questions in the same chat.
+
+In 修订审阅 (review), choose a comment to read the rationale. Red marks removed words and green marks additions. Expand the bilingual comparison to read the passage in context.
+
+![Inspect the rationale, word changes and bilingual context](docs/images/writing.gif)
+
+[Download this clip · MP4](https://github.com/d11Hub/AutoLeaf/releases/download/v1.5.0/writing.mp4)
+
+### 4　Check the plots, table and equation
+
+Open the figure at full size to inspect labels. Switch to the full PDF for captions and page breaks. Start with changed rows, expand the entire table to check percentages, then compare rendered equations side by side. Use the full PDF if a local preview is clipped or missing.
+
+![Compare layouts, PDFs, table cells and equations](docs/images/visuals.gif)
+
+[Download this clip · MP4](https://github.com/d11Hub/AutoLeaf/releases/download/v1.5.0/visuals.mp4)
+
+### 5　Accept the abstract and ask for another figure revision
+
+Six comments produced six review items here. The abstract and Figure 1 both touch `sections/overview.tex`. Their edits can be separated, so accepting the abstract leaves five items pending. Select the figure, click 要求重改 (request changes), ask for larger axis labels and send the copied follow-up to the agent.
+
+接受 (accept) records a decision. Confirm 应用修改 (apply changes) to write accepted edits. Previous PDFs and sources remain accessible in 项目与版本 (project and versions).
+
+![Accept one change and request a revision to another](docs/images/decisions.gif)
+
+[Download this clip · MP4](https://github.com/d11Hub/AutoLeaf/releases/download/v1.5.0/decisions.mp4)
+
+## Files, privacy and credits
+
+The workbench listens on `127.0.0.1`. Compilation and snapshots stay local. Your agent's data settings apply to content it processes. Compile only trusted projects and back up `work/` before upgrades. For ZIP imports, export a new source archive after applying changes to the extracted copy.
+
+AutoLeaf builds on [Scientific Project Viewer](https://github.com/deathcats4/scientific-project-viewer) and retains its [MIT license and attribution](LICENSE). Includes [PDF.js](templates/pdfjs/LICENSE), [KaTeX](templates/katex/LICENSE) and [Lucide](templates/ICONS-LICENSE.txt). The example uses simulated data.
