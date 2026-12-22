@@ -2,8 +2,8 @@
 import re
 import subprocess
 from uuid import uuid4
-from alignment import pdf_words, pdf_boxes, norm
-from latex_source_map import reverse_sync
+from alignment import pdf_words, pdf_boxes, norm, overlap
+from latex_source_map import reverse_sync, extract_graphicspaths, resolve_asset
 from tex_base import digest, ensure, tool, write_json
 
 
@@ -77,8 +77,18 @@ def moved_region(desk, old, new, pdf, dims, old_dims):
     there = [h for h in floats(desk, new) if h["label"] == g["label"]]
     if len(there) != 1 or there[0]["body"] != g["body"]:
         return None
+    old_gp = extract_graphicspaths(
+        (desk.directory(old) / "source" / desk.mains[0]).read_text("utf-8-sig", errors="replace")
+    )
+    new_gp = extract_graphicspaths(
+        (desk.directory(new) / "source" / desk.mains[0]).read_text("utf-8-sig", errors="replace")
+    )
     for asset in re.findall(r"\\includegraphics(?:\[[^\]]*\])?\{([^}]+)\}", g["body"]):
-        if not old["files"].get(asset) or old["files"][asset] != new["files"].get(asset):
+        old_resolved = resolve_asset(g["file"], asset, old_gp, old["files"]) or asset
+        new_resolved = resolve_asset(there[0]["file"], asset, new_gp, new["files"]) or asset
+        if not old["files"].get(old_resolved) or old["files"][old_resolved] != new["files"].get(
+            new_resolved
+        ):
             return None
     a = forward(desk, old, g["file"], hint["line"])
     b = forward(desk, new, there[0]["file"], there[0]["start"] + hint["line"] - g["start"])
@@ -122,6 +132,102 @@ def moved_text(pdf, quote, words):
     w, h = dims[item["page"]]
     x, y, r, t = item["boxes"][0]
     return dict(pdf, **item, point=[(x + r / 2) * w, (y + t / 2) * h])
+
+
+def stamp_context(comment, rows):
+    pdf = comment.get("pdf", {})
+    q = norm(comment.get("quote", ""))
+    if not q or pdf.get("mode") != "text":
+        return
+    choices = []
+    for row in rows:
+        text = norm(row["text"])
+        if q not in text:
+            continue
+        score = sum(
+            overlap(b, a)
+            for loc in row["location"]
+            if loc["page"] == pdf["page"]
+            for b in loc["boxes"]
+            for a in pdf["boxes"]
+        )
+        if score:
+            choices.append((score, text, row.get("section", "")))
+    if not choices:
+        return
+    _, text, section = max(choices)
+    comment.update(paragraph_hash=digest(text.encode()), section_heading=section)
+    if text.count(q) == 1:
+        i = text.index(q)
+        comment.update(prefix=text[max(0, i - 24) : i], suffix=text[i + len(q) : i + len(q) + 24])
+
+
+def candidates(comment, words, rows):
+    """Score each occurrence separately. Poppler can pack a whole CJK run in one word."""
+    flat, spans, dims = words
+    q = norm(comment.get("quote", ""))
+    if not q or re.search(r"[=<>±−+%]", comment["quote"]):
+        return []
+    hits = []
+    for match in re.finditer(re.escape(q), flat):
+        start, end = match.span()
+        if spans[start][0] != spans[end - 1][0]:
+            continue
+        sliced = []
+        for j in range(start, end):
+            page, line, box = spans[j]
+            a, b = j, j + 1
+            while a and spans[a - 1][2] is box:
+                a -= 1
+            while b < len(flat) and spans[b][2] is box:
+                b += 1
+            if (a < start or b > end) and not re.fullmatch("[一-鿿]+", q):
+                break
+            x, y, r, t = box
+            step = (r - x) / (b - a)
+            sliced.append((page, line, [x + step * (j - a), y, x + step * (j - a + 1), t]))
+        if len(sliced) != len(q):
+            continue
+        item = pdf_boxes(sliced, (0, len(q)))[0]
+        if len(item["boxes"]) > 150:
+            continue
+        w, h = dims[page]
+        x, y, r, t = item["boxes"][0]
+        pdf = dict(comment["pdf"], **item, point=[(x + r / 2) * w, (y + t / 2) * h])
+        probe = dict(pdf=pdf, quote=comment["quote"])
+        stamp_context(probe, rows)
+        fingerprint = bool(
+            comment.get("paragraph_hash") and probe.get("paragraph_hash") == comment["paragraph_hash"]
+        )
+        before, after = norm(comment.get("prefix", ""))[-12:], norm(comment.get("suffix", ""))[:12]
+        matched = sum(
+            len(s)
+            for s, hit in (
+                (before, flat[:start].endswith(before)),
+                (after, flat[end:].startswith(after)),
+            )
+            if hit
+        )
+        score = (
+            matched
+            + 16 * fingerprint
+            + 2
+            * bool(
+                comment.get("section_heading")
+                and comment["section_heading"] == probe.get("section_heading")
+            )
+        )
+        hits.append(
+            dict(
+                pdf=pdf,
+                score=score,
+                high=fingerprint and matched >= 6,
+                excerpt=flat[max(0, start - 14) : end + 14],
+                section=probe.get("section_heading", ""),
+            )
+        )
+    hits.sort(key=lambda c: -c["score"])
+    return hits
 
 
 def archive(desk, req):
@@ -168,6 +274,7 @@ def migrate(desk):
     words = {}
     changed = {}
     notes = packet["comments"]
+    pending = {}
 
     def indexed(r):
         if r["id"] not in words:
@@ -195,6 +302,30 @@ def migrate(desk):
             elif pdf["mode"] == "text":
                 updated = moved_text(pdf, c.get("quote", ""), indexed(desk.current))
                 reason = "唯一选文"
+                if not updated:
+                    from review_detail import blocks
+
+                    context = dict(c)
+                    if not context.get("paragraph_hash"):
+                        stamp_context(context, blocks(desk, old))
+                    hits = candidates(context, indexed(desk.current), blocks(desk, desk.current))
+                    if (
+                        hits
+                        and hits[0]["high"]
+                        and (len(hits) == 1 or hits[0]["score"] > hits[1]["score"] + 3)
+                    ):
+                        updated = hits[0]["pdf"]
+                        reason = "上下文与段落指纹"
+                    elif hits and hits[0]["score"] >= 4:
+                        pending[cid] = dict(
+                            old=pdf,
+                            version=desk.current["id"],
+                            options=[
+                                dict(hit, pdf=dict(hit["pdf"], hash=doc["hash"]))
+                                for hit in hits[:4]
+                                if hit["score"] >= 4
+                            ],
+                        )
             else:
                 updated = moved_region(
                     desk, old, desk.current, pdf, indexed(desk.current)[2], indexed(old)[2]
@@ -203,8 +334,13 @@ def migrate(desk):
         except (ValueError, OSError, subprocess.SubprocessError, KeyError, IndexError):
             continue
         if updated:
-            c["pdf"] = dict(updated, hash=doc["hash"])
+            c.update(pdf=dict(updated, hash=doc["hash"]), content_hash="")
+            if pdf["mode"] == "text":
+                stamp_context(c, desk.bilingual()[0])
             changed[cid] = dict(reason=reason, previous=pdf, version=desk.current["label"])
+    if pending != desk.records.get("candidates", {}):
+        desk.records["candidates"] = pending
+        write_json(desk.db, desk.records)
     if changed:
         selected = desk.selection()
         code, out = desk.server_state.write_comments(notes, packet["revision"], desk.payload({}))

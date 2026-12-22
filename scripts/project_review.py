@@ -1,5 +1,9 @@
 """Hand off a complete working copy to the current conversation. No model runs here."""
 import difflib
+import shutil
+from revision_tasks import evidence
+from copy import deepcopy
+import review_patches as rp
 import json
 from pathlib import Path
 import re
@@ -115,7 +119,14 @@ class ProjectReview:
             priorGroups=self.groups(p),
             priorComments=[n for n in notes if n["comment_id"] in (p or {}).get("results", {})],
         )
+        tracked = set(ids) | set((p or {}).get("results", {}))
+        result["commentGuard"] = {
+            n["comment_id"]: [n, self.records["receipts"].get(n["comment_id"])]
+            for n in notes
+            if n["comment_id"] in tracked
+        }
         if p:
+            self.guard_comments(p)
             result["previousPdf"] = str(self.directory(p) / "build" / p["documents"][0]["pdf"])
         return result
 
@@ -134,7 +145,9 @@ class ProjectReview:
         prepare_copy(self, packet, base, req)
         packet.update(job=job, project=str(base / "project"), instructions=str(base / "request.json"))
         write_json(base / "request.json", packet)
-        return brief(self, packet) if compact else {k: v for k, v in packet.items() if k != "startFiles"}
+        return (
+            brief(self, packet) if compact else {k: v for k, v in packet.items() if k != "startFiles"}
+        )
 
     def groups(self, p):
         if not p:
@@ -157,7 +170,8 @@ class ProjectReview:
         self.verify(packet)
         p = self.records["proposal"]
         ensure(packet["proposal"] == (p or {}).get("id"), "建议稿已更换，请重新交接。")
-        self.inbox(packet["revision"])
+        self.guard_comments(packet)
+        ensure((base / "project").resolve() == base / "project", "工作目录无效。")
         files = manifest(base / "project", self.mains)
         diff = changed(self.current["files"], files)
         return dict(
@@ -166,6 +180,122 @@ class ProjectReview:
             added=[x for x in diff if x not in self.current["files"]],
             sinceCheckout=changed(packet.get("startFiles", (p or self.current)["files"]), files),
             priorGroups=packet["priorGroups"],
+        )
+
+    def _locked_priors(self, packet, submitted_ids=None):
+        p = self.records["proposal"]
+        if not p or not packet.get("priorGroups"):
+            return {}, None
+        selected = set(packet.get("ids", [])) | (submitted_ids or set())
+        wanted = {
+            pid
+            for prior in packet["priorGroups"]
+            if not set(prior.get("ids", [])) & selected
+            for pid in prior.get("patches", [])
+        }
+        if not wanted:
+            return {}, p
+        by_file = {}
+        for patch in p.get("patches", []):
+            if patch.get("patchId") in wanted:
+                by_file.setdefault(patch["file"], []).append(patch)
+        return by_file, p
+
+    def patches(self, req):
+        result = self.files(req)
+        base = self.store / "jobs" / req["job"]
+        packet = read(base / "request.json", {})
+        tree = base / "project"
+        inputs = manifest(tree, self.mains)
+        locked, prev = self._locked_priors(packet)
+        patches = rp.catalog(
+            self, tree, inputs, result["files"], TEXT, locked_by_file=locked, prev_record=prev
+        )
+        blocks = list(rp.blocks(patches, self.directory(self.current) / "source"))
+        result.update(
+            blocks=[{k: v for k, v in b.items() if k != "patches"} for b in blocks],
+            wholeFiles=sorted(set(result["files"]) - {p["file"] for p in patches}),
+        )
+        if req.get("raw", False):
+            result.update(blocks=blocks, patches=patches)
+        else:
+            result.pop("priorGroups", None)
+        return result
+
+    def checked(self, packet, inputs, edits, title):
+        cache = self.__dict__.setdefault("_checks", {})
+        record = cache.get(packet.get("job"))
+        if (
+            record
+            and record["files"] == inputs
+            and record["engine"] == self.engine
+            and packet.get("current") == self.current["id"]
+            and manifest(self.directory(record) / "source", self.mains) == inputs
+            and all(
+                (self.directory(record) / "build" / d["pdf"]).is_file()
+                and digest((self.directory(record) / "build" / d["pdf"]).read_bytes()) == checksum
+                for d, checksum in zip(record["documents"], record["_pdfDigests"])
+            )
+        ):
+            return dict(deepcopy(record), title=title), True
+        if not edits:
+            from tex_base import now
+
+            record = dict(deepcopy(self.current), id=uuid4().hex, title=title, time=now())
+            for key in (
+                "rounds",
+                "feedback",
+                "feedbackHistory",
+                "inherited",
+                "audit",
+                "groups",
+                "results",
+                "patches",
+                "commentGuard",
+                "responses",
+                "receipts",
+            ):
+                record.pop(key, None)
+            for sub in ("source", "build"):
+                shutil.copytree(self.directory(self.current) / sub, self.directory(record) / sub)
+        else:
+            record = self.build(title, changes=edits)
+        ensure(record["files"] == inputs, "工作副本已变化。")
+        return record, False
+
+    def check(self, req):
+        self.files(req)
+        base = self.store / "jobs" / req["job"]
+        tree = base / "project"
+        packet = read(base / "request.json", {})
+        inputs = manifest(tree, self.mains)
+        edits = {
+            f: rp.snapshot(tree, inputs, f) if f in inputs else None
+            for f in changed(self.current["files"], inputs)
+        }
+        try:
+            record, reused = self.checked(packet, inputs, edits, "工作副本")
+        except ValueError as error:
+            return dict(
+                ok=False,
+                diagnostics=getattr(error, "diagnostics", None)
+                or [dict(type="compileError", severity="error", message=str(error))],
+            )
+        if not reused:
+            record["audit"] = audit(self, record, scan_pages=False)
+        proof = evidence(self, [self.current, record], req.get("all"), scan_pages=not reused)
+        record["_pdfDigests"] = [
+            digest((self.directory(record) / "build" / doc["pdf"]).read_bytes())
+            for doc in record["documents"]
+        ]
+        self._checks[req["job"]] = record
+        return dict(
+            ok=True,
+            digest=record["version"],
+            reused=reused,
+            audit=record["audit"],
+            pdf=str(self.directory(record) / "build" / record["documents"][0]["pdf"]),
+            proof=proof,
         )
 
     def submit(self, req):
@@ -182,7 +312,8 @@ class ProjectReview:
         ensure(tree.resolve() == tree, "工作目录无效。")
         inputs = manifest(tree, self.mains)
         diff = changed(self.current["files"], inputs)
-        ensure(diff and all(k in inputs for k in self.mains), "没有改动或主文件缺失。")
+        self.guard_comments(packet)
+        ensure(all(k in inputs for k in self.mains), "主文件缺失。")
         ensure(
             len({n.casefold() for n in set(inputs) | set(self.current["files"])})
             == len(set(inputs) | set(self.current["files"])),
@@ -194,91 +325,165 @@ class ProjectReview:
                 and not any(p.startswith(".") for p in Path(rel).parts),
                 "不支持发布此文件，请从副本中排除：" + rel,
             )
-        groups = req.get("groups")
-        ensure(isinstance(groups, list) and groups, "请明确列出批注、对应文件和修改说明。")
+        groups = deepcopy(req.get("groups", []))
+        ensure(isinstance(groups, list), "请明确列出修改组。")
+        whole = {
+            f
+            for g in groups
+            if isinstance(g, dict) and isinstance(g.get("files"), list)
+            for f in g["files"]
+            if isinstance(f, str)
+        }
+        submitted_ids = {
+            cid
+            for g in groups
+            if isinstance(g, dict) and isinstance(g.get("ids"), list)
+            for cid in g["ids"]
+            if isinstance(cid, str)
+        }
+        locked, prev = self._locked_priors(packet, submitted_ids)
+        patches = rp.catalog(
+            self,
+            tree,
+            inputs,
+            sorted(set(diff) - whole),
+            TEXT,
+            locked_by_file=locked,
+            prev_record=prev,
+        )
+        index = {
+            b["blockId"]: b["patches"]
+            for b in rp.blocks(patches, self.directory(self.current) / "source")
+        }
+        for g in groups:
+            rp.expand(g, index)
+            ensure("responses" not in g, "答复请在顶层 responses 提交。")
+        rp.attach_responses(groups, req.get("responses", []))
         selected = set(packet["ids"])
-        if packet.get("feedback"):
-            for previous in packet["priorGroups"]:
-                if previous["ids"][0] in packet["feedback"]:
-                    ensure(
-                        any(inputs.get(name) != p["files"].get(name) for name in previous["files"])
-                        or any(
-                            set(g["ids"]) & set(previous["ids"])
-                            and set(g["files"]) - set(previous["files"])
-                            for g in groups
-                        ),
-                        "存在尚未修改的重改项，请检查后重新提交。",
-                    )
-        for rejected in packet.get("excluded", []):
-            ensure(not set(rejected["files"]) & set(diff), "本轮包含已拒绝文件，请核对依赖。")
         retained = {cid for g in packet["priorGroups"] for cid in g["ids"]}
         allowed = selected | retained
         submitted = {cid for group in groups for cid in group["ids"]}
         for prior in packet["priorGroups"]:
             if not set(prior["ids"]) & (selected | submitted):
                 groups.append(prior)
-        names = []
-        ids = []
-        for g in groups:
-            ensure(
-                g["files"] and g["ids"] and isinstance(g["why"], str) and g["why"].strip(),
-                "每组均需填写批注 ID、文件与修改说明。",
-            )
-            names += g["files"]
-            ids += g["ids"]
-        ensure(sorted(names) == diff, "每个变化文件须恰好归入一组。实际变动：" + json.dumps(diff, ensure_ascii=False))
+        names = [f for g in groups for f in g.get("files", [])]
+        ids = [cid for g in groups for cid in g["ids"]]
         ensure(
             len(set(ids)) == len(ids)
             and set(ids) <= allowed
             and retained <= set(ids)
-            and set(packet["ids"]) & set(ids),
-            "请核对批注归属，保留之前的修改组，同一意见不能跨组。",
+            and selected <= set(ids),
+            "请保留之前的修改组，同一意见不能跨组。",
         )
+        claims = {pid for g in groups for pid in g.get("patches", [])}
+        ensure(len(set(names)) == len(names) and set(names) <= set(diff), "整文件须恰好归入一组。")
+        partial = sorted(set(diff) - set(names))
+        ensure(
+            set(partial) == {e["file"] for e in patches} and claims == {e["patchId"] for e in patches},
+            "变化文件或补丁未完整覆盖，或编号已过期。",
+        )
+        for f in partial:
+            base_raw = rp.snapshot(self.directory(self.current) / "source", self.current["files"], f)
+            raw = rp.compose(base_raw, f, [e for e in patches if e["file"] == f])
+            ensure(digest(raw) == inputs[f], "补丁重组与副本不符。")
         if p:
-            ensure(inputs != p["files"], "与原建议稿相同，无新修改。")
-            for g in packet["priorGroups"]:
-                if not set(g["ids"]) & set(packet["ids"]):
+            ensure(
+                inputs != p["files"]
+                or req.get("responses")
+                or any(g.get("responses") for g in packet["priorGroups"]),
+                "与原建议稿相同，无新修改。",
+            )
+            kept = {pid for g in packet["priorGroups"] for pid in g.get("patches", [])}
+            for rejected in packet.get("excluded", []):
+                ensure(not set(rejected.get("files", [])) & set(diff), "本轮包含已拒绝文件。")
+                banned = set(rejected.get("patches", [])) - kept
+                for old in p.get("patches", []):
+                    if old.get("patchId") in banned:
+                        ensure(old["file"] not in names and old["patchId"] not in claims, "本轮包含已拒绝补丁。")
+            for prior in packet["priorGroups"]:
+                related = [g for g in groups if set(g["ids"]) & set(prior["ids"])]
+                same = (
+                    len(related) == 1
+                    and related[0].get("responses") == prior.get("responses")
+                    and set(related[0].get("patches", [])) == set(prior.get("patches", []))
+                    and set(related[0].get("files", [])) == set(prior.get("files", []))
+                    and all(inputs.get(f) == p["files"].get(f) for f in prior.get("files", []))
+                )
+                if prior["ids"][0] in packet.get("feedback", {}):
+                    ensure(not same, "存在尚未修改的重改项，请检查后重新提交。")
+                if not selected.intersection(prior["ids"]):
                     ensure(
-                        all(
-                            inputs.get(f) == p["files"].get(f)
-                            for f in g["files"]
-                            if f
-                            not in {
-                                k
-                                for group in groups
-                                if set(group["ids"]) & set(packet["ids"])
-                                for k in group["files"]
-                            }
+                        same
+                        or (
+                            not prior.get("patches")
+                            and any(
+                                selected.intersection(g["ids"])
+                                and set(prior["files"]) <= set(g["files"])
+                                for g in related
+                            )
                         ),
                         "未选中的既有修订已改变。",
                     )
-        return self.stage(tree, inputs, groups, packet["revision"], req.get("title", "当前对话修订"), packet)
+        return self.stage(
+            tree,
+            inputs,
+            groups,
+            packet["revision"],
+            req.get("title", "当前对话修订"),
+            packet,
+            patches=patches,
+        )
 
-    def stage(self, tree, inputs, groups, revision, title, packet=None):
-        self.inbox(revision)
-        edits = {}
-        for group in groups:
-            for name in group["files"]:
-                if name in inputs:
-                    src = tree / name
-                    ensure(src.resolve().is_relative_to(tree), "项目路径越界。")
-                    edits[name] = src.read_bytes()
-                    ensure(digest(edits[name]) == inputs[name], "工作副本已变化。")
-                else:
-                    edits[name] = None
-        record = self.build(title, changes=edits)
-        ensure(record["files"] == inputs, "建议稿的文件列表与副本不符。")
-        self.inbox(revision)
-        results = {k: dict(resolution="applied", why=g["why"]) for g in groups for k in g["ids"]}
-        notes = {c["comment_id"]: c["body"] for c in self.inbox(revision) if c["comment_id"] in results}
-        record.update(label="建议稿", groups=groups, revision=revision, results=results, originalNotes=notes)
+    def stage(self, tree, inputs, groups, revision, title, packet=None, patches=(), edits=None):
+        guard = packet or self.records["proposal"] or dict(revision=revision)
+        comments = self.guard_comments(guard)["comments"]
+        if edits is None:
+            edits = {
+                name: rp.snapshot(tree, inputs, name) if name in inputs else None
+                for name in changed(self.current["files"], inputs)
+            }
+        record, reused = self.checked(packet or {}, inputs, edits, title)
+        record.pop("_pdfDigests", None)
+        answers = {k: v for g in groups for k, v in g.get("responses", {}).items()}
+        live = self.guard_comments(guard)
+        results = {
+            k: dict(resolution="applied", why=rp.explanation(g, k) or g["why"])
+            for g in groups
+            for k in g["ids"]
+        }
+        for cid, response in answers.items():
+            result = results[cid]
+            if response["why"] != result["why"]:
+                result["why"] += "\n" + response["why"]
+            result["response"] = response
+            if not any(cid in g["ids"] and (g.get("patches") or g.get("files")) for g in groups):
+                result["resolution"] = "closed"
+        notes = {c["comment_id"]: c["body"] for c in comments if c["comment_id"] in results}
+        anchors = {
+            c["comment_id"]: deepcopy(c.get("pdf")) for c in comments if c["comment_id"] in results
+        }
+        record.update(
+            label="建议稿",
+            groups=groups,
+            revision=live["revision"],
+            commentGuard={k: v for k, v in guard.get("commentGuard", {}).items() if k in results}
+            if guard.get("commentGuard") is not None
+            else None,
+            responses=list(answers.values()),
+            results=results,
+            originalNotes=notes,
+            originalAnchors=anchors,
+            baseId=self.current["id"],
+        )
+        record["patches"] = list(rp.annotate(patches, groups))
         record["patches"] = self.differences(self.current, record, groups)
         remember(self, record, packet or {})
         try:
-            record["audit"] = audit(self, record)
+            record["audit"] = record.get("audit") or audit(self, record)
         except (ValueError, OSError, subprocess.SubprocessError) as error:
             record["audit"] = {"manualCheck": str(error)}
-        self.inbox(revision)
+        live = self.guard_comments(guard)
+        self._checks.pop((packet or {}).get("job"), None)
         self.records["proposal"] = record
         write_json(self.db, self.records)
         result = dict(
@@ -288,6 +493,8 @@ class ProjectReview:
             warnings=record["documents"][0]["warnings"],
             files=sorted(edits),
             handled=list(results),
+            reused=reused,
+            responses=list(answers.values()),
         )
 
         try:
@@ -300,24 +507,105 @@ class ProjectReview:
     def subset(self, req):
         p = self.records["proposal"]
         ensure(p and p["id"] == req["id"], "建议稿已变化。")
-        groups = [g for g in self.groups(p) if g["ids"][0] in req["ids"]]
-        ensure(groups and set(req["ids"]) == {g["ids"][0] for g in groups}, "请按完整关联组选择修改。")
+        all_groups = self.groups(p)
+        chosen_ids = set(req["ids"])
+        groups = [deepcopy(g) for g in all_groups if g["ids"][0] in chosen_ids]
+        ensure(groups and chosen_ids == {g["ids"][0] for g in groups}, "请按完整关联组选择修改。")
+        dropped = [g for g in all_groups if g["ids"][0] not in chosen_ids]
+        for g in groups:
+            kept_shared = {}
+            for pid in g.get("patches", []):
+                for other in dropped:
+                    if pid in other.get("patches", []):
+                        key = other["ids"][0]
+                        why = (
+                            other.get("patchWhy", {}).get(pid)
+                            or rp.explanation(other, key)
+                            or other.get("why", "")
+                        )
+                        kept_shared.setdefault(pid, {}).setdefault(key, [])
+                        if why and why not in kept_shared[pid][key]:
+                            kept_shared[pid][key].append(why)
+            if kept_shared:
+                merged_shared = deepcopy(g.get("retainedShared", {}))
+                for pid, sources in kept_shared.items():
+                    for key, notes in sources.items():
+                        bucket = merged_shared.setdefault(pid, {}).setdefault(key, [])
+                        for note in notes:
+                            if note not in bucket:
+                                bucket.append(note)
+                g["retainedShared"] = merged_shared
+        edits, patches = rp.selected_changes(self, p, groups)
         inputs = dict(self.current["files"])
-        for group in groups:
-            for name in group["files"]:
-                if name in p["files"]:
-                    inputs[name] = p["files"][name]
-                else:
-                    inputs.pop(name, None)
-        return self.stage(self.directory(p) / "source", inputs, groups, p["revision"], "已筛选的修订")
+        for name, raw in edits.items():
+            if raw is None:
+                inputs.pop(name, None)
+            else:
+                inputs[name] = digest(raw)
+        return self.stage(None, inputs, groups, p["revision"], "已筛选的修订", patches=patches, edits=edits)
 
     def differences(self, a, b, groups=(), full=False):
-        owner = {f: g for g in groups for f in g["files"]}
+        owner = {f: g for g in groups for f in g.get("files", [])}
         result = []
+        if not full and b.get("baseId") == a["id"]:
+            result.extend(e for e in b.get("patches", []) if e.get("patchId"))
+        if not full and a["id"] in b.get("rounds", []):
+            # A round diff uses proposal coordinates, while IDs refer to the official base.
+            active = {cid: g["ids"][0] for g in groups for cid in g["ids"]}
+            sides = [[e for e in r.get("patches", []) if e.get("patchId")] for r in (a, b)]
+            for name in sorted({e["file"] for side in sides for e in side}):
+                if name in owner or any(name not in r["files"] for r in (a, b)):
+                    continue
+                left, right = [
+                    rp.snapshot(self.directory(r) / "source", r["files"], name).decode("utf8")
+                    for r in (a, b)
+                ]
+                for edit in rp.split(name, left, right):
+                    if edit.get("eolOnly"):
+                        continue
+                    keys = {}
+                    for patches, x, y in (
+                        (sides[0], edit["start"], edit["end"]),
+                        (sides[1], edit["newStart"], edit["newEnd"]),
+                    ):
+                        for patch in patches:
+                            if patch["file"] != name:
+                                continue
+                            lo, hi = patch["newStart"], patch["newEnd"]
+                            if (
+                                max(x, lo) < min(y, hi)
+                                or (lo == hi and x <= lo <= y)
+                                or (x == y and lo <= x <= hi)
+                            ):
+                                for cid in patch["groupIds"]:
+                                    keys[active.get(cid, "withdrawn:" + cid)] = patch["patchId"]
+                    if not keys:
+                        # Fallback to line overlap when boundary deletion/insertion shifts offsets.
+                        for patches, line_lo, text_span in (
+                            (sides[0], edit.get("line", 0), edit.get("before", "")),
+                            (sides[1], edit.get("newLine", 0), edit.get("after", "")),
+                        ):
+                            line_hi = line_lo + text_span.rstrip("\r\n").count("\n")
+                            for patch in patches:
+                                if patch["file"] != name:
+                                    continue
+                                p_lo = patch.get("newLine", 0)
+                                p_hi = p_lo + patch.get("after", "").rstrip("\r\n").count("\n")
+                                if p_lo and line_lo and p_lo <= line_hi and line_lo <= p_hi:
+                                    for cid in patch["groupIds"]:
+                                        keys[active.get(cid, "withdrawn:" + cid)] = patch["patchId"]
+                    if keys:
+                        for key, pid in keys.items():
+                            result.append(dict(edit, patchId=pid, id=key, groupIds=[key]))
+                    else:
+                        result.append(dict(edit, unowned=True))
+        covered = {e["file"] for e in result}
         diff = changed(a["files"], b["files"])
         for f in sorted(
             set(diff) | ({k for k in a["files"] if k.lower().endswith(".tex")} if full else set())
         ):
+            if f in covered:
+                continue
             g = owner.get(f, {})
             meta = dict(
                 file=f, why=g.get("why", ""), ids=g.get("ids", []), groupSize=len(g.get("files", []))
@@ -370,7 +658,7 @@ class ProjectReview:
 
     def preview(self, path):
         _, _, _, key, checksum = path.split("/")
-        r = next((r for r in self.available() if r["id"] == key), None)
+        r = next((r for r in self.available() + self.round_records() if r["id"] == key), None)
         ensure(r, "无效版本。")
         name = next((f for f, h in r["files"].items() if h == checksum), None)
         ensure(name, "图件不存在。")

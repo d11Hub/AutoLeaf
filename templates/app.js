@@ -146,6 +146,10 @@ async function refresh(reset = false) {
   const [view, inbox] = await Promise.all([api("view"), api("/api/comments")]);
   const old = data?.current,
     previousProposal = data?.proposal;
+  if (previousProposal && previousProposal!==view.proposal) {
+    renderSequence++;
+    releaseReview();
+  }
   data = view;
   if (previousProposal && !data.proposal) filter = 0;
   revision = inbox.revision;
@@ -689,6 +693,7 @@ function renderNotes() {
             btn("双语对照", "fromNote(" + i + ")", "link", "Languages") +
             "</div>"
           : "") +
+        (stale ? migrationHTML(c,i) : "") +
         (data.included.includes(c.comment_id)
           ? btn("查看修改", "inspectNote(" + i + ")", "link", "FileDiff")
           : !done(c)
@@ -815,6 +820,23 @@ function removeNote(i) {
   if (confirm("删除此批注？"))
     return commitNotes(state.comments.filter((_, j) => i !== j));
 }
+function migrationHTML(c,i) {
+  const entry = data.candidates?.[c.comment_id];
+  const options = entry?.version === data.current && entry.old.hash === c.pdf.hash ? entry.options : [];
+  return '<details><summary>查看旧稿选区</summary><img loading="lazy" style="max-width:100%" alt="原 PDF 选区" src="/tex/origin/' +
+    encodeURIComponent(c.comment_id) + '"></details>' +
+    options.map((a,j) => '<p class="sub">' + esc(a.section+" · "+a.excerpt) + '</p>' +
+      btn("确认第 "+a.pdf.page+" 页此处","confirmCandidate("+i+","+j+")","outline")).join("");
+}
+async function confirmCandidate(i,j) {
+  const notes = [...state.comments], c = notes[i];
+  const entry = data.candidates[c.comment_id];
+  if (entry.version !== data.current || JSON.stringify(entry.old)!==JSON.stringify(c.pdf))
+    return draftNotice("位置已变化，请刷新");
+  notes[i] = {...c, pdf:entry.options[j].pdf, content_hash:"", paragraph_hash:""};
+  await commitNotes(notes);
+  focusNote(i);
+}
 function relocate(i) {
   relocating = i;
   draftNotice(
@@ -846,6 +868,29 @@ document.addEventListener("keydown", (e) => {
   else if (texView.drawing) draw();
 });
 
+function splitTableRow(line) {
+  let s = line.trim();
+  if (s.startsWith("|")) s = s.slice(1);
+  if (s.endsWith("|") && !s.endsWith("\\|")) s = s.slice(0, -1);
+  const cells = [];
+  let cur = "";
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] === "\\" && s[i + 1] === "|") {
+      cur += "|";
+      i++;
+    } else if (s[i] === "|") {
+      cells.push(cur.trim());
+      cur = "";
+    } else {
+      cur += s[i];
+    }
+  }
+  cells.push(cur.trim());
+  return cells;
+}
+function isTableSepRow(cells) {
+  return cells.length > 0 && cells.every((c) => /^:?-{3,}:?$/.test(c));
+}
 function mathText(s) {
   const render = (t) =>
     t
@@ -862,27 +907,27 @@ function mathText(s) {
         });
       })
       .join("");
-  if (s.trim().startsWith("|"))
+  if (s.trim().startsWith("|")) {
+    const parsed = s
+      .trim()
+      .split("\n")
+      .map(splitTableRow)
+      .filter((cells) => !isTableSepRow(cells));
     return (
       "<table>" +
-      s
-        .trim()
-        .split("\n")
-        .filter((l) => !l.includes("---"))
+      parsed
         .map(
-          (l) =>
+          (cells, idx) =>
             "<tr>" +
-            l
-              .trim()
-              .split("|")
-              .slice(1, -1)
-              .map((item) => "<td>" + render(item) + "</td>")
+            cells
+              .map((item) => (idx === 0 ? "<th>" : "<td>") + render(item) + (idx === 0 ? "</th>" : "</td>"))
               .join("") +
             "</tr>",
         )
         .join("") +
       "</table>"
     );
+  }
   return render(s);
 }
 function font(n) {

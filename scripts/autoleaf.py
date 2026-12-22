@@ -94,7 +94,8 @@ class AutoLeaf(ProjectReview, RevisionDesk):
                 if term[source].casefold() in before.casefold():
                     ensure(
                         any(
-                            x and x.casefold() in after.casefold() for x in (term[target], term["short"])
+                            x and x.casefold() in after.casefold()
+                            for x in (term[target], term["short"])
                         ),
                         "译文缺少锁定术语 " + term[target],
                     )
@@ -147,12 +148,14 @@ class AutoLeaf(ProjectReview, RevisionDesk):
                 projectId=self.store.name,
                 current=self.current and self.current["id"],
                 busy=self.busy,
+                approvalIds=[g["ids"][0] for g in self.groups(p)],
                 inherited=(p or {}).get("inherited", {}),
                 rounds=[dict(id=r["id"], time=r["time"]) for r in self.round_records()],
                 audit=(p or {}).get("audit", {}),
                 included=list(p["results"]) if p else [],
                 selection=self.selection(),
                 receipts=self.records["receipts"],
+                candidates=self.records.get("candidates", {}),
                 migrated={
                     cid: entry["reason"]
                     for group in self.records.get("migrations", [])
@@ -166,12 +169,30 @@ class AutoLeaf(ProjectReview, RevisionDesk):
             )
 
     def get(self, path):
+        if path.startswith("/tex/origin/"):
+            from urllib.parse import unquote
+
+            cid = unquote(path.split("/")[-1])
+            note = next(
+                (c for c in self.server_state.read_comments()[1]["comments"] if c["comment_id"] == cid),
+                None,
+            )
+            ensure(note and note.get("pdf"), "选区不存在。")
+            pdf = note["pdf"]
+            r = next(
+                (r for r in self.records["history"] if r["documents"][0]["hash"] == pdf["hash"]), None
+            )
+            ensure(r, "历史版本不可用。")
+            return revision_tasks.region_png(revision_tasks.pdf_path(self, r), pdf), "image/png"
         if path.startswith("/tex/preview/"):
             return self.preview(path)
         if path == "/tex/view":
             return json.dumps(self.view(), ensure_ascii=False).encode(), "application/json"
         if path.startswith("/tex/zip/"):
-            record = next((r for r in self.available() if r["id"] == path.split("/")[-1]), None)
+            record = next(
+                (r for r in self.available() + self.round_records() if r["id"] == path.split("/")[-1]),
+                None,
+            )
             ensure(record, "无效版本")
             buf = io.BytesIO()
             with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as out:
@@ -209,15 +230,60 @@ class AutoLeaf(ProjectReview, RevisionDesk):
                 ids = {g["ids"][0] for g in self.groups(p)}
                 chosen = set(req["ids"])
                 ensure(chosen and chosen <= ids, "选中的修改组无效。")
+                self.guard_comments(p)
                 if ids != chosen:
+                    from review_detail import detail
+
+                    def local(record):
+                        review = detail(self, dict(left=self.current["id"], right=record["id"]))
+                        return {
+                            c["cid"]: [
+                                (
+                                    part.get("op"),
+                                    part["clips"][1],
+                                    part["clips"][0] if part.get("op") == "delete" else [],
+                                    [r["key"] for r in part["paragraphs"][1]],
+                                    part.get("formulas", [[], []])[1],
+                                    part.get("tableDigest", [None, None])[1],
+                                )
+                                for part in c["parts"]
+                            ]
+                            for c in review["changes"]
+                            if not c.get("responseOnly")
+                            if c["id"] in chosen
+                        }
+
+                    def unlocated(entry):
+                        op, after_boxes, before_boxes, *_ = entry
+                        if op == "delete":
+                            return not before_boxes
+                        if op in ("code", "preamble", "media"):
+                            return False
+                        return not after_boxes
+
+                    before = local(p)
+                    shared = any(
+                        chosen.intersection(e.get("groupIds", []))
+                        and set(e.get("groupIds", [])) - chosen
+                        for e in p.get("patches", [])
+                    )
+                    prior_pages = p.get("audit", {}).get("pages", [])
                     self.subset(req)
                     p = self.records["proposal"]
+                    pages = p["audit"].get("pages", [])
+                    if p["files"] == self.current["files"] and p.get("responses"):
+                        super().post("apply", dict(id=p["id"]))
+                        return dict(migrated={})
                     if any(d["warnings"] for d in p["documents"]):
                         return dict(recheck=True, reason="筛选后的 PDF 有编译警告，请核对再应用。")
-                    from alignment import pdf_words
-
-                    if len(pdf_words(self, p)[2]) != len(pdf_words(self, self.current)[2]):
-                        return dict(recheck=True, reason="筛选后页数改变，请复核分页。")
+                    if not pages or pages[0] != pages[1] or pages != prior_pages:
+                        return dict(recheck=True, reason="筛选后页数改变或无法确认，请复核分页。")
+                    if shared:
+                        return dict(recheck=True, reason="已保留接受项与拒绝项共享的补丁，请复核跨规则影响。")
+                    if before != local(p) or any(
+                        unlocated(entry) for parts in before.values() for entry in parts
+                    ):
+                        return dict(recheck=True, reason="筛选影响局部内容、位置或定位不确定，请复核筛选稿。")
                 super().post("apply", dict(id=p["id"]))
                 return dict(migrated=migrate(self))
             if action == "compare":
@@ -257,7 +323,7 @@ class AutoLeaf(ProjectReview, RevisionDesk):
                 return match_selection(self, self.bilingual()[0], req)
             if action == "pending":
                 return self.packet(req)
-            if action in ("checkout", "files", "submit", "subset", "select"):
+            if action in ("checkout", "files", "patches", "check", "submit", "subset", "select"):
                 return getattr(self, action)(req)
             result = super().post(action, req)
             if action in ("apply", "restore", "build"):

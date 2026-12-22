@@ -120,7 +120,14 @@ function texAnnotate(boxes, quote, mode) {
   pinned = null;
   clearPins();
   texView.focus = "";
+  const row = data.rows.find(r => (!quote || r.text.includes(quote)) &&
+    r.location.some(p => p.page === texView.page && p.boxes.some(([x,y,u,v]) =>
+      left < x+u && left+w > x && top < y+v && top+h > y)));
+  const at = quote && row ? row.text.indexOf(quote) : -1;
   beginScope({
+    prefix: at < 0 ? "" : row.text.slice(Math.max(0,at-32),at),
+    suffix: at < 0 ? "" : row.text.slice(at+quote.length,at+quote.length+32),
+    section_heading: row?.section || "",
     target_type: "pdf",
     file: currentMs().curr_rel,
     content_hash: currentMs().content_hash,

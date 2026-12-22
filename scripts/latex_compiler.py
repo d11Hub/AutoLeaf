@@ -59,18 +59,21 @@ def compile_main(tree, name, engine):
     pdf = entry.with_suffix(".pdf")
     log = entry.with_suffix(".log")
     details = log.read_bytes() if log.is_file() else result.stdout + result.stderr
+    from quality import diagnostics
+    messages = diagnostics(details.decode("utf8", "replace"), name)
     if result.returncode or not pdf.is_file():
-        raise ValueError(f"{name} 编译失败，正文已保留。\n" + details.decode("utf8", "replace")[-2000:])
-    warnings = re.findall(
-        rb"(?:LaTeX|Package [\w-]+) Warning: [^\n]*(?:undefined|multiply defined)[^\n]*", details
-    )
-    warnings.extend(re.findall(rb"Overfull \\[hv]box[^\r\n]+", details))
+        error = ValueError(f"{name} 编译失败，正文已保留。\n" + details.decode("utf8", "replace")[-2000:])
+        error.diagnostics = messages
+        if not any(d["severity"] == "error" for d in messages):
+            messages.append(dict(type="compileError", severity="error", file=name, message=str(error)))
+        raise error
     return {
         "file": name,
         "pdf": pdf.relative_to(tree).as_posix(),
         "hash": digest(pdf.read_bytes()),
         "sync": entry.with_suffix(".synctex.gz").is_file(),
-        "warnings": [w.decode("utf8", "replace") for w in warnings[:8]],
+        "diagnostics": messages,
+        "warnings": [d["message"] for d in messages],
     }
 
 

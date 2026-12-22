@@ -113,6 +113,7 @@ def sanitize_comment_item(raw: Any) -> dict[str, Any] | None:
                 "char_start": c_start,
                 "char_end": c_end,
                 "quote": _safe_str(raw.get("quote"), 512),
+                "paragraph_hash": _safe_str(raw.get("paragraph_hash"), 64),
                 "prefix": _safe_str(raw.get("prefix"), 128),
                 "suffix": _safe_str(raw.get("suffix"), 128),
             }
@@ -803,6 +804,13 @@ def create_live_server(state: LiveWorkbenchState, port: int = 0) -> http.server.
                     if state.desk.busy:
                         self._send_json(409, {"error":"请先完成任务或处理建议稿。"})
                         return
+                    from continuity import stamp_context
+                    prior = {c["comment_id"]:c for c in state.read_comments()[1]["comments"]}
+                    for note in sanitized_comments:
+                        if (note.get("pdf",{}).get("mode")=="text" and state.desk.current and
+                                note["pdf"]["hash"]==state.desk.current["documents"][0]["hash"] and
+                                note.get("pdf")!=prior.get(note["comment_id"],{}).get("pdf")):
+                            stamp_context(note,state.desk.bilingual()[0])
                     code, resp = state.write_comments(sanitized_comments, base_rev, meta)
                     if code==200 and p:
                         from tex_base import write_json

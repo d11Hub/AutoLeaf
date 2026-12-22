@@ -131,6 +131,8 @@ def main():
             "pending",
             "checkout",
             "files",
+            "patches",
+            "check",
             "submit",
             "reading",
             "missing",
@@ -159,6 +161,8 @@ def main():
     parser.add_argument("--task")
     parser.add_argument("--left")
     parser.add_argument("--brief", action="store_true")
+    parser.add_argument("--raw", action="store_true")
+    parser.add_argument("--all", action="store_true")
     args = parser.parse_args()
     if args.task:
         ensure(
@@ -183,15 +187,15 @@ def main():
     ensure(args.url, "请指定 --url。")
     u = args.url
     if args.task or args.action in ("missing", "proof"):
-        body = dict(task=args.task) if args.task else dict(id=args.id, left=args.left)
+        body = dict(task=args.task) if args.task else dict(id=args.id, left=args.left, all=args.all)
         print(json.dumps(call(u, "/tex/" + args.action, body), ensure_ascii=False))
         return
     view = call(u, "/tex/view")
     current = next((v for v in view["versions"] if v["id"] == view["current"]), {})
     payload = dict(id=args.id, version=args.version or current.get("version"))
     action = args.action
-    if action == "files":
-        result = call(u, "/tex/files", dict(job=args.id))
+    if action in ("files", "patches", "check"):
+        result = call(u, "/tex/" + action, dict(job=args.id, raw=args.raw, all=args.all))
     elif action == "reading":
         result = {k: view[k] for k in ("root", "main", "direction", "rows", "terms", "current")}
         result.update(version=current["version"])

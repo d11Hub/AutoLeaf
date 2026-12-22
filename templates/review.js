@@ -5,6 +5,7 @@ let leftId = "",
   decisions = {},
   decisionVersion = "",
   onlyChanges = false;
+let pixelDiff = false;
 let changes = [],
   renderSequence = 0,
   watcher;
@@ -89,7 +90,7 @@ function reviewCurrent() {
 }
 function gotoPart(i) {
   partIndex = i;
-  drawReview();
+  drawReview().then(()=>tx("part-"+i)?.scrollIntoView({block:"start"}));
 }
 function usePart(e) {
   const part = e.parts[partIndex] || e.parts[0];
@@ -110,6 +111,8 @@ let requestedNote = "",
   writing = false;
 function statusOf(e) {
   if (e.withdrawn) return "本轮已移除";
+  if (!e.ids?.length) return "仅参照";
+  if (e.unchangedInRound) return "本轮未变";
   return decisions[e.id] === true
     ? "已接受"
     : decisions[e.id] === false
@@ -125,33 +128,62 @@ function indices() {
       (i) =>
         !reviewCurrent() ||
         !onlyChanges ||
-        (!changes[i].withdrawn && decisions[changes[i].id] === undefined),
+        (!changes[i].withdrawn &&
+          changes[i].ids?.length &&
+          decisions[changes[i].id] === undefined),
     );
+}
+function navItemHTML(i) {
+  const e = changes[i],
+    flag = reviewCurrent() ? statusOf(e) : "";
+  return btn(
+    '<div class="tocMeta"><small>' +
+      String(i + 1).padStart(2, "0") +
+      " · " +
+      esc(e.area) +
+      "</small>" +
+      (flag ? '<span class="stateFlag">' + flag + "</span>" : "") +
+      "</div><strong>" +
+      esc(e.topic.length > 48 ? e.topic.slice(0, 48) + "…" : e.topic) +
+      "</strong>",
+    "moveEdit(" + i + ")",
+    focusIndex === i ? "on" : "",
+  );
 }
 function navHTML() {
   const list = indices();
+  const roundMode = data.rounds?.some((r) => r.id === leftId);
+  if (!roundMode) {
+    return (
+      '<aside class="toc"><div class="cap"><strong>修订目录</strong><b>' +
+      list.length +
+      "</b></div>" +
+      list.map(navItemHTML).join("") +
+      "</aside>"
+    );
+  }
+  const active = list.filter((i) => !changes[i].withdrawn && !changes[i].unchangedInRound);
+  const withdrawn = list.filter((i) => changes[i].withdrawn);
+  const unchanged = list.filter((i) => !changes[i].withdrawn && changes[i].unchangedInRound);
   return (
-    '<aside class="toc"><div class="cap"><strong>修订目录</strong><b>' +
-    list.length +
+    '<aside class="toc"><div class="cap"><strong>本轮对比</strong><b>' +
+    active.length +
     "</b></div>" +
-    list
-      .map((i) => {
-        const e = changes[i],
-          flag = reviewCurrent() ? statusOf(e) : "";
-        return btn(
-          "<small>" +
-            String(i + 1).padStart(2, "0") +
-            "　" +
-            esc(e.area) +
-            "</small><strong>" +
-            esc(e.topic.length > 44 ? e.topic.slice(0, 44) + "…" : e.topic) +
-            "</strong>" +
-            (flag ? '<span class="stateFlag">' + flag + "</span>" : ""),
-          "moveEdit(" + i + ")",
-          focusIndex === i ? "on" : "",
-        );
-      })
-      .join("") +
+    (active.length
+      ? '<div class="tocGroupLabel">本轮变更 (' + active.length + ")</div>" + active.map(navItemHTML).join("")
+      : '<p class="tocEmpty">本轮无新增变更</p>') +
+    (withdrawn.length
+      ? '<div class="tocGroupLabel">本轮已撤回 (' + withdrawn.length + ")</div>" + withdrawn.map(navItemHTML).join("")
+      : "") +
+    (unchanged.length
+      ? '<details class="tocFold"' +
+        (unchanged.includes(focusIndex) ? " open" : "") +
+        "><summary>延续未变 (" +
+        unchanged.length +
+        ")</summary>" +
+        unchanged.map(navItemHTML).join("") +
+        "</details>"
+      : "") +
     "</aside>"
   );
 }
@@ -192,22 +224,36 @@ function comparisonBar() {
     icon("ArrowRight") +
     menu("afterId", rightId) +
     (mode === "pdf"
-      ? '<label class="inline"><input id="sync" type="checkbox" checked>联动</label><label class="inline"><input type="checkbox" checked onchange="tx(\'review\').classList.toggle(\'hideMarks\',!this.checked)">高亮</label>'
+      ? '<label class="inline"><input id="sync" type="checkbox" checked>联动</label><label class="inline"><input type="checkbox" checked onchange="tx(\'review\').classList.toggle(\'hideMarks\',!this.checked)">高亮</label><label class="inline"><input type="checkbox" ' +
+        (pixelDiff ? "checked" : "") +
+        ' onchange="pixelDiff=this.checked;drawReview()">像素差异对比</label>'
       : reviewCurrent()
         ? '<label class="inline"><input type="checkbox" ' +
           (onlyChanges ? "checked" : "") +
           ' onchange="onlyChanges=this.checked;drawReview()">仅待审核</label>'
         : "");
 }
-function previewHTML(part) {
+function previewRegions(part) {
+  if (part.op === "delete") return [part.clips[0] || [], []];
+  if (part.op === "add") return [[], part.clips[1] || []];
+  return part.originBox && !part.clips[1].length ? [[part.originBox], []] : part.clips;
+}
+function previewHTML(part, index = partIndex) {
   const labels = ["修改前", "修改后"];
+  const emptyText = (side) => {
+    if (part.op === "delete" && side === 1) return "该段已在本轮删除";
+    if (part.op === "add" && side === 0) return "原文中无此段（本轮新增）";
+    return "局部位置待确认，请查看完整 PDF";
+  };
   return (
     '<div class="localPreview">' +
-    part.clips
+    previewRegions(part)
       .map(
         (clips, side) =>
           "<div><small>" +
-          labels[side] +
+          (!side && part.originBox && !part.clips[1].length && part.op !== "delete"
+            ? "原批注框"
+            : labels[side]) +
           (clips.length
             ? "　·　第 " + clips.map((a) => a.page).join("、") + " 页"
             : "") +
@@ -217,17 +263,167 @@ function previewHTML(part) {
                 .map(
                   (a, i) =>
                     '<button type="button" class="clipFrame" title="放大预览" onclick="zoomClip(this)" id="clip' +
-                    side +
+                    index + "-" + side +
                     "-" +
                     i +
                     '">正在渲染…</button>',
                 )
                 .join("")
-            : '<div class="noClip">暂无局部定位，请查看完整 PDF</div>') +
+            : '<div class="noClip">' + emptyText(side) + "</div>") +
           "</div>",
       )
       .join("") +
     "</div>"
+  );
+}
+function textDiffHTML(p) {
+  if (!p.textDiff || !p.textDiff.length) return "";
+  return (
+    '<div class="diffStrip"><small>改动速览</small><div class="diffTokens">' +
+    p.textDiff
+      .map((tok) =>
+        tok.t === "del"
+          ? "<del>" + esc(tok.v) + "</del>"
+          : tok.t === "ins"
+            ? "<ins>" + esc(tok.v) + "</ins>"
+            : esc(tok.v),
+      )
+      .join("") +
+    "</div></div>"
+  );
+}
+function formulaDiffHTML(p) {
+  const f = p.formulas;
+  if (!f || (!f[0]?.length && !f[1]?.length)) return "";
+  return (
+    '<div class="formulaDiff"><small>公式对照</small><div class="pairedText">' +
+    [0, 1]
+      .map(
+        (side) =>
+          "<div><small>" +
+          (side ? "修改后" : "修改前") +
+          "</small>" +
+          (f[side]?.length
+            ? f[side].map((expr) => '<div class="formulaBox">' + mathText(expr) + "</div>").join("")
+            : '<p class="muted">—</p>') +
+          "</div>",
+      )
+      .join("") +
+    "</div></div>"
+  );
+}
+function tableDiffHTML(p) {
+  const td = p.tableDiff;
+  if (!td || !td.changedRows?.length) return "";
+  const cols = td.header?.length || 1;
+  const head =
+    "<tr><th>行</th>" +
+    (td.header || []).map((h) => "<th>" + mathText(h) + "</th>").join("") +
+    "</tr>";
+  const body = td.changedRows
+    .map((row) => {
+      const tag = row.kind === "add" ? "新增" : row.kind === "del" ? "删除" : "第 " + row.rowIndex + " 行";
+      const cells = Array.from({ length: cols }, (_, c) => {
+        const b = row.before?.[c] ?? "";
+        const a = row.after?.[c] ?? "";
+        const changed = row.changedCols?.includes(c);
+        if (row.kind === "add") return '<td class="cellAdd">' + mathText(a) + "</td>";
+        if (row.kind === "del") return '<td class="cellDel"><del>' + mathText(b) + "</del></td>";
+        if (!changed) return "<td>" + mathText(a || b) + "</td>";
+        return (
+          '<td class="cellMod">' +
+          (b ? "<del>" + mathText(b) + "</del> → " : "") +
+          "<ins>" +
+          mathText(a) +
+          "</ins></td>"
+        );
+      }).join("");
+      return '<tr class="row-' + row.kind + '"><td class="rowIdx">' + esc(tag) + "</td>" + cells + "</tr>";
+    })
+    .join("");
+  const full =
+    td.totalRows > td.changedRows.length && td.allRows?.length
+      ? '<details class="tableFull"><summary>展开完整表格（共 ' +
+        td.totalRows +
+        " 行）</summary><div class=\"tableWrap\"><table>" +
+        td.allRows
+          .map(
+            (r, idx) =>
+              "<tr>" +
+              r.map((c) => (idx === 0 ? "<th>" : "<td>") + mathText(c) + (idx === 0 ? "</th>" : "</td>")).join("") +
+              "</tr>",
+          )
+          .join("") +
+        "</table></div></details>"
+      : "";
+  return (
+    '<div class="tableDiff"><small>表格变更（共 ' +
+    td.totalRows +
+    " 行，变动 " +
+    td.changedRows.length +
+    " 行" +
+    (td.truncated ? "，已截断前 40 处" : "") +
+    '）</small><div class="tableWrap"><table>' +
+    head +
+    body +
+    "</table></div>" +
+    full +
+    "</div>"
+  );
+}
+function mediaPreviewHTML(p) {
+  if (!p.mediaPreview) return "";
+  return (
+    '<div class="localPreview mediaPreview">' +
+    p.mediaPreview
+      .map(
+        (url, side) =>
+          "<div><small>" +
+          (side ? "修改后图件" : "修改前图件") +
+          "</small>" +
+          (url
+            ? '<a class="mediaFrame" href="' +
+              esc(url) +
+              '" target="_blank" rel="noopener"><img src="' +
+              esc(url) +
+              '" alt="' +
+              esc(p.source?.file || "图件预览") +
+              '" loading="lazy"></a>'
+            : '<div class="noClip">' + (side ? "该图件已移除" : "原文无此图件（新增）") + "</div>") +
+          "</div>",
+      )
+      .join("") +
+    "</div>"
+  );
+}
+function codeDiffHTML(p, i) {
+  const rows = (p.codeDiff || [])
+    .map(
+      (ln) =>
+        '<div class="codeLine code-' +
+        ln.t +
+        '"><span class="codeLn">' +
+        (ln.line || "") +
+        '</span><span class="codeSign">' +
+        (ln.t === "del" ? "-" : ln.t === "ins" ? "+" : " ") +
+        "</span><code>" +
+        esc(ln.v) +
+        "</code></div>",
+    )
+    .join("");
+  const pages =
+    p.op === "preamble" && p.changedPages?.length
+      ? '<div class="preamblePages"><span>本次导言区/排版改动影响了第 ' +
+        p.changedPages.join("、") +
+        " 页渲染</span>" +
+        btn("在完整 PDF 查看", "readPart(" + i + ")", "outline", "Columns2") +
+        "</div>"
+      : "";
+  return (
+    pages +
+    (rows
+      ? '<div class="codeDiff"><small>源码变更</small><div class="codeBox">' + rows + "</div></div>"
+      : '<p class="sub">文件已修改，请在完整 PDF 或源码包中核对。</p>')
   );
 }
 function zoomClip(el) {
@@ -252,7 +448,7 @@ function scaleClip(factor) {
   el.style.width =
     Math.min(400, Math.max(50, parseFloat(el.style.width) * factor)) + "%";
 }
-function parallelText(part) {
+function parallelText(part, expanded) {
   if (!part.paragraphs.some((rows) => rows.length)) return "";
   const names =
     cachedReview.direction === "中译英"
@@ -260,7 +456,7 @@ function parallelText(part) {
       : ["English", "中文"];
   const missing = part.paragraphs.some((rows) => rows.some((r) => !r.other));
   return (
-    '<details class="parallel" open><summary>中英文对照</summary>' +
+    '<details class="parallel"' + (expanded ? " open" : "") + '><summary>中英文对照</summary>' +
     names
       .map(
         (name, k) =>
@@ -305,78 +501,217 @@ function requestMissing() {
       leftId,
   );
 }
+function localWindow(e, index, height = globalThis.innerHeight || 900) {
+  const list = [index];
+  const box = p => p.clips[1][0] || p.clips[0][0];
+  const first = box(e.parts[index]);
+  if (!first) return list;
+  let bottom = first.y, cost = 0;
+  const width = Math.min(590, (globalThis.innerWidth || 1300) * .36);
+  for (let i=index; i<Math.min(index+3,e.parts.length); i++) {
+    const p=e.parts[i], a=box(p);
+    if (!a || a.page!==first.page || a.y-bottom>.065 || p.clips.some(s=>s.length>1)) break;
+    cost += 108 + width * 1.42 * a.h / Math.max(.4,a.w || 1);
+    if (cost>height*.94) break;
+    if (i!==index) list.push(i);
+    bottom = a.end ?? a.y+a.h;
+  }
+  return list;
+}
+
+function impactHTML(impact, e) {
+  if (!impact) return "";
+  const counts = {characters:"汉字",words:"英文词",pages:"页数",figures:"图",tables:"表"};
+  const items = Object.entries(counts).map(([k,label])=>label+" "+impact[k].join("→"));
+  for (const [key,label] of [["referencesAdded","新增引用"],["referencesRemoved","移除引用"]])
+    if (impact[key].length) items.push(label+" "+impact[key].join("、"));
+  if (impact.formulaChanged) items.push("公式变动");
+  if (impact.tableChanged) items.push("数据表变动");
+  const fullRead = e && e.scope==="global" && (e.parts.length>=8 || e.parts.some(p=>p.major?.includes("大段删改")))
+    ? btn("在完整 PDF 中连贯通读","readPart("+partIndex+")","outline","Columns2") : "";
+  return '<div class="impact"><span class="impactText"><b>整稿修改影响摘要</b>'+esc(items.join(" · "))+'</span>'+fullRead+'</div>';
+}
+
+function opBadgeHTML(op) {
+  const map = {
+    add: ["opAdd", "新增内容"],
+    delete: ["opDel", "已删除"],
+    move: ["opMove", "跨处移动"],
+    media: ["opMedia", "图件替换"],
+    code: ["opCode", "脚本/配置"],
+    preamble: ["opPreamble", "导言区/排版"],
+  };
+  if (!op || !map[op]) return "";
+  return '<span class="opTag ' + map[op][0] + '">' + map[op][1] + "</span>";
+}
+
+function partBody(e, p, i) {
+  const source = p.source || {};
+  const lineStr = source.line
+    ? (source.newLine && source.newLine !== source.line ? "L" + source.line + "→L" + source.newLine : "L" + source.line)
+    : "";
+  const where = source.file ? source.file + (lineStr ? ":" + lineStr : "") : "";
+  const relation = p.relation==="linked" ? '<span class="relTag linkedTag">一致性关联</span>' : p.relation==="direct" ? '<span class="relTag">原批注范围</span>' : "";
+  const isUnchanged = e.unchangedInRound || p.op === "unchanged" || p.area === "本轮无变化";
+  let actions = "";
+  if (isUnchanged) {
+    actions += btn("切回正式稿查看", "leftId=data.current;drawReview()", "link");
+  } else {
+    if (reviewCurrent() && !e.withdrawn && e.ids?.length)
+      actions += btn("要求重改此处","redo("+i+")","link");
+    actions += btn("完整 PDF","readPart("+i+")","link");
+  }
+  let html = '<div class="partHead"><div class="partMeta">' + opBadgeHTML(p.op) + relation +
+    (where ? '<span class="partWhere">' + esc(where) + "</span>" : '<span>' + esc(p.area) + "</span>") +
+    '</div><div class="partActions">' + actions + "</div></div>";
+  if (p.patchWhy && p.patchWhy!==e.why)
+    html += '<div class="explain partExplain"><b>当前位置改动要点</b><p>'+esc(p.patchWhy)+'</p></div>';
+  if (isUnchanged) return html+'<p class="sub">与所选历史轮次一致，可切回正式稿查看累计修改效果或发起重改。</p>';
+  if (p.op === "code" || p.op === "preamble") return html + codeDiffHTML(p, i);
+  if (p.op === "media") {
+    const hasClips = (p.clips?.[0]?.length || p.clips?.[1]?.length);
+    return html + mediaPreviewHTML(p) + (hasClips ? previewHTML(p, i) : "");
+  }
+  const fastDiff = tableDiffHTML(p) || formulaDiffHTML(p) || textDiffHTML(p);
+  return html + fastDiff + previewHTML(p, i) + parallelText(p, e.parts.length === 1 && !p.tableDiff);
+}
+function readPart(i) {
+  partIndex = i;
+  mode = "pdf";
+  drawReview();
+}
+const openGroups = new WeakMap();
 function renderChange(e, part) {
+  const global = e.scope==="global", many = e.parts.length>4;
   let html = "";
-  if (e.parts.length > 1)
-    html +=
-      '<div class="row partNav">' +
-      btn(
-        "上一处",
-        "gotoPart(" + ((partIndex + e.parts.length - 1) % e.parts.length) + ")",
-        "link",
-      ) +
-      "<span>" +
-      esc(part.area) +
-      "　" +
-      (partIndex + 1) +
-      " / " +
-      e.parts.length +
-      "</span>" +
-      btn(
-        "下一处",
-        "gotoPart(" + ((partIndex + 1) % e.parts.length) + ")",
-        "link",
-      ) +
-      "</div>";
-  if (e.instruction)
-    html += '<p class="sub">补充意见　' + esc(e.instruction) + "</p>";
-  if (e.ids.length > 1)
-    html +=
-      '<p class="linked">与其他批注共用文件，共 ' +
-      e.ids.length +
-      " 条，接受、拒绝及重改将对整组生效。</p>";
-  if (part.area === "本轮无变化")
-    html += '<p class="sub">与所选轮次相同，可切换至正式稿查看累计效果。</p>';
-  else html += previewHTML(part) + parallelText(part);
-  if (e.why)
-    html +=
-      '<div class="explain"><b>修改说明</b><p>' + esc(e.why) + "</p></div>";
+  if (e.instruction) html += '<p class="sub">补充意见　'+esc(e.instruction)+'</p>';
+  if (e.ids.length>1) html += '<p class="linked">关联批注共 '+e.ids.length+' 条，审批和重改对整组生效。</p>';
+  if (e.response) {
+    const labels = {keep:"已核对 · 建议保留",partial:"部分完成",needsDecision:"待作者确认"};
+    html += '<div class="answer"><b>'+labels[e.response.status]+'</b><p>'+esc(e.response.why)+'</p></div>';
+  }
+  if (e.groupWhy) html += '<details class="explain"><summary>旧版整组说明</summary><p>'+esc(e.groupWhy)+'</p></details>';
+  if (e.why && e.why!==e.response?.why)
+    html += '<div class="explain mainExplain"><b>修改说明</b><p>'+esc(e.why)+'</p></div>';
   if (reviewCurrent() && retries[e.id])
-    html +=
-      '<p class="linked">待重改　' +
-      esc(retries[e.id].text || "在当前对话补充说明") +
-      "</p>";
+    html += '<p class="linked">待重改　'+esc(retries[e.id].text || "在当前对话补充说明")+'</p>';
+  if (e.responseOnly) return html;
+  const shared = new Map(), printed = new Set([e.why,...e.parts.flatMap(p=>(p.patchWhy||"").split("\n"))]);
+  for (const p of e.parts) for (const [key,reasons] of Object.entries(p.shared||{})) {
+    if (!shared.has(key)) shared.set(key, new Set());
+    for (const r of reasons) if (!printed.has(r)) shared.get(key).add(r);
+  }
+  if (shared.size) {
+    const peers = [...shared.keys()].map(k=> {
+      const peer = changes.find(c=>c.id===k);
+      return "批注 "+(peer ? changes.indexOf(peer)+1+"「"+peer.topic+"」" : k);
+    });
+    const reasons = [...new Set([...shared.values()].flatMap(s=>[...s]))];
+    html += '<div class="linked"><b>共享补丁</b><span>与'+esc(peers.join("、"))+'共享，任一组接受即保留一次。</span>'+
+      (reasons.length ? '<details><summary>关联说明</summary><p>'+esc(reasons.join("\n"))+'</p></details>' : "")+'</div>';
+  }
+  if (global && (e.parts.length>=8 || e.parts.some(p=>p.major?.includes("大段删改"))))
+    html += '<div class="globalBar">' + btn("在完整 PDF 中连贯通读","readPart("+partIndex+")","outline","Columns2") + "</div>";
+  const open = global ? [] : localWindow(e,partIndex);
+  const sections = new Map();
+  const important = [];
+  const areaCount = {};
+  const areaFiles = {};
+  e.parts.forEach(p=>{
+    if (p.major?.length) {
+      areaCount[p.area] = (areaCount[p.area]||0)+1;
+      if (p.source?.file) (areaFiles[p.area] ||= new Set()).add(p.source.file);
+    }
+  });
+  const seenChips = new Set();
+  e.parts.forEach((p,i)=>{
+    if (p.major?.length) {
+      const multiFile = (areaFiles[p.area]?.size || 0) > 1;
+      const disambig = areaCount[p.area] > 1 && p.source?.line
+        ? (multiFile && p.source?.file ? " (" + p.source.file + ":L" + p.source.line + ")" : " (L" + p.source.line + ")")
+        : "";
+      const label = p.major.join(" · ") + " · " + p.area + disambig;
+      if (!seenChips.has(label)) {
+        seenChips.add(label);
+        important.push(btn(esc(label),"gotoPart("+i+")","chip"));
+      }
+    }
+    const key = global ? p.section || p.area : i;
+    if (!sections.has(key)) sections.set(key,[]);
+    sections.get(key).push(i);
+  });
+  if (important.length) html += '<div class="priorities"><b>重点核对</b><div class="priorityChips">'+important.join("")+'</div></div>';
+  if (global && sections.size > 2) {
+    html += '<div class="secJump"><b>章节跳转</b><div class="priorityChips">' +
+      [...sections.entries()].map(([secKey, ids]) =>
+        btn(esc(secKey + " (" + ids.length + ")"), "gotoPart(" + ids[0] + ")", "chip")
+      ).join("") + "</div></div>";
+  }
+  for (const [key,ids] of sections) {
+    const expanded = ids.includes(partIndex) || (openGroups.get(e)?.get(ids[0]) ??
+      (global ? !many : open.includes(key)));
+    const title = global ? key+" · "+ids.length+" 处" :
+      (e.parts[key].relation==="linked" ? "一致性关联修改 · " : "") + (key+1)+" · "+e.parts[key].area;
+    const body = ids.map(i=>'<div id="part-'+i+'" data-part="'+i+'" class="reviewPart'+
+      (partIndex===i?" focused":"")+'" onpointerdown="focusPart('+i+')">'+partBody(e,e.parts[i],i)+'</div>').join("");
+    html += '<details class="partGroup" '+(expanded?"open":"")+'><summary>'+esc(title)+'</summary><div class="partList">'+body+'</div></details>';
+  }
   return html;
+}
+function focusPart(i) {
+  partIndex=i;
+  usePart(changes[focusIndex]);
+  document.querySelectorAll(".reviewPart").forEach(el=>el.classList.toggle("focused",+el.dataset.part===i));
+}
+
+const reviewDocs = new Map(), reviewTasks = new Set();
+function releaseReview(keep=[]) {
+  watcher?.disconnect();
+  for (const task of reviewTasks) task.cancel();
+  reviewTasks.clear();
+  for (const [id,promise] of reviewDocs) if (!keep.includes(id)) {
+    reviewDocs.delete(id);
+    promise.then(doc=>doc.destroy()).catch(()=>{});
+  }
+}
+function reviewDocument(id) {
+  if (!reviewDocs.has(id)) {
+    const pending = import("/tex/pdfjs/pdf.min.mjs").then(pdf=>{
+      pdf.GlobalWorkerOptions.workerSrc="/tex/pdfjs/pdf.worker.min.mjs";
+      return pdf.getDocument({url:"/tex/pdf/"+id+"/0",isEvalSupported:false,
+        cMapUrl:"/tex/pdfjs/cmaps/",cMapPacked:true,
+        standardFontDataUrl:"/tex/pdfjs/standard_fonts/",wasmUrl:"/tex/pdfjs/wasm/"}).promise;
+    });
+    reviewDocs.set(id,pending);
+    pending.catch(()=>{ if (reviewDocs.get(id)===pending) reviewDocs.delete(id); });
+  }
+  return reviewDocs.get(id);
+}
+async function reviewRender(page, config) {
+  const task=page.render(config);
+  reviewTasks.add(task);
+  try { await task.promise; }
+  catch(error) { if (error.name!=="RenderingCancelledException") throw error; }
+  finally { reviewTasks.delete(task); }
 }
 async function renderClip(id, a, el, seq) {
   if (!a || !el) return;
-  const pdf = await import("/tex/pdfjs/pdf.min.mjs");
-  pdf.GlobalWorkerOptions.workerSrc = "/tex/pdfjs/pdf.worker.min.mjs";
-  const doc = await pdf.getDocument({
-    url: "/tex/pdf/" + id + "/0",
-    isEvalSupported: false,
-    cMapUrl: "/tex/pdfjs/cmaps/",
-    cMapPacked: true,
-    standardFontDataUrl: "/tex/pdfjs/standard_fonts/",
-    wasmUrl: "/tex/pdfjs/wasm/",
-  }).promise;
-  try {
-    const page = await doc.getPage(a.page);
-    const v = page.getViewport({
-      scale: 1050 / page.getViewport({ scale: 1 }).width,
-    });
-    const c = document.createElement("canvas");
-    c.width = Math.ceil(v.width);
-    c.height = Math.ceil(v.height * (a.end - a.y));
-    await page.render({
-      viewport: v,
-      canvasContext: c.getContext("2d"),
-      transform: [1, 0, 0, 1, 0, -v.height * a.y],
-    }).promise;
-    if (seq === renderSequence) el.replaceChildren(c);
-  } finally {
-    doc.destroy();
-  }
+  const doc = await reviewDocument(id);
+  if (seq !== renderSequence) return;
+  const page = await doc.getPage(a.page);
+  if (seq !== renderSequence) return;
+  const v = page.getViewport({
+    scale: 1050 / page.getViewport({ scale: 1 }).width,
+  });
+  const c = document.createElement("canvas");
+  c.width = Math.ceil(v.width * (a.w ?? 1));
+  c.height = Math.ceil(v.height * (a.h ?? (a.end - a.y)));
+  await reviewRender(page, {
+    viewport: v,
+    canvasContext: c.getContext("2d"),
+    transform: [1, 0, 0, 1, -v.width * (a.x ?? 0), -v.height * a.y],
+  });
+  if (seq === renderSequence) el.replaceChildren(c);
 }
 async function drawReview() {
   const seq = ++renderSequence;
@@ -384,6 +719,7 @@ async function drawReview() {
   const panel = tx("review");
   panel.className = "";
   if (data.versions.length < 2) {
+    releaseReview();
     tx("summary").textContent = "暂无修订";
     tx("compareTools").innerHTML = "";
     panel.innerHTML =
@@ -419,6 +755,7 @@ async function drawReview() {
   tx("summary").textContent = reviewCurrent()
     ? "第 " + (data.rounds.length + 1) + " 轮建议稿 · 尚未写回原稿"
     : "历史版本对比";
+  releaseReview([leftId,rightId]);
   comparisonBar();
   if (leftId === rightId) {
     panel.innerHTML = '<div class="empty">请选择两个不同版本。</div>';
@@ -466,18 +803,31 @@ async function drawReview() {
         .join("") +
       '</div><div id="reviewBar" class="reviewBar"></div>';
     reviewFooter();
-    await renderPair(seq);
+    try { await renderPair(seq); } catch(error) { if (seq===renderSequence) throw error; }
     return;
   }
+  const longTopic = e && e.topic.length > 68;
+  const topicHTML = e
+    ? (longTopic
+      ? '<h2 class="compactTopic">' + esc(e.topic.slice(0, 68) + "…") + '</h2><details class="fullTopic"><summary>展开完整批注</summary><p>' + esc(e.topic) + "</p></details>"
+      : "<h2>" + esc(e.topic) + "</h2>")
+    : "";
+  const cardBadge = e
+    ? e.responseOnly
+      ? "AI 核对答复"
+      : e.scope === "global"
+        ? "全文修改 · " + e.parts.length + " 处"
+        : e.area
+    : "";
+  const sheetImpact = cachedReview?.impact ? impactHTML(cachedReview.impact) : "";
   const card = visible.length
-    ? '<div class="card revisionCard"><div class="row"><b class="pill">' +
-      esc(e.area) +
+    ? sheetImpact +
+      '<div class="card revisionCard"><div class="row cardTop"><b class="pill">' +
+      esc(cardBadge) +
       '</b><div class="fill"></div><span class="stateFlag">' +
       (reviewCurrent() ? statusOf(e) : "历史对比") +
       "</span></div>" +
-      "<h2>" +
-      esc(e.topic) +
-      "</h2>" +
+      topicHTML +
       renderChange(e, part) +
       '<div class="row wrap decisionRow">' +
       btn("查看完整 PDF", "mode='pdf';drawReview()", "outline", "Columns2") +
@@ -498,26 +848,42 @@ async function drawReview() {
     '</div></div><div id="reviewBar" class="reviewBar"></div>';
   tx("review").querySelector(".toc .on")?.scrollIntoView({ block: "nearest" });
   reviewFooter();
-  if (visible.length)
-    part.clips.forEach((clips, side) =>
-      clips.forEach((a, i) => {
-        const el = tx("clip" + side + "-" + i);
-        renderClip(side ? rightId : leftId, a, el, seq).catch(() => {
-          if (el) el.textContent = "局部预览不可用，请查看完整 PDF";
+  if (visible.length && !e.responseOnly) {
+    panel.querySelectorAll(".partGroup").forEach(group=>{
+      const show = () => {
+        if (!group.open || group.dataset.loaded || seq!==renderSequence) return;
+        group.dataset.loaded="1";
+        group.querySelectorAll(".reviewPart").forEach(item=>{
+          const j=+item.dataset.part;
+          previewRegions(e.parts[j]).forEach((clips,side)=>clips.forEach((a,i)=>{
+            const el=tx("clip"+j+"-"+side+"-"+i);
+            renderClip(side ? rightId : leftId,a,el,seq).catch(()=>{
+              if (el && seq===renderSequence) el.textContent="局部预览不可用，请查看完整 PDF";
+            });
+          }));
         });
-      }),
-    );
+      };
+      const index = +group.querySelector(".reviewPart").dataset.part;
+      group.querySelector("summary").onclick = () => {
+        if (!openGroups.has(e)) openGroups.set(e,new Map());
+        openGroups.get(e).set(index,!group.open);
+        if (!group.open) focusPart(index);
+      };
+      group.ontoggle=show;
+      show();
+    });
+  }
 }
 function decisionButtons(e) {
   if (e.withdrawn || !e.ids.length) return "";
   return (
     btn(
-      "接受",
+      e.responseOnly ? "接受解释并关闭" : "接受",
       "decide(true)",
       decisions[e.id] === true ? "on" : "outline",
       "Check",
     ) +
-    btn("要求重改", "redo()", "link", "RefreshCw") +
+    btn(e.response ? "补充意见 / 要求重改" : "要求重改", "redo()", "link", "RefreshCw") +
     btn(
       "拒绝",
       "decide(false)",
@@ -538,7 +904,30 @@ function decide(value) {
   else if (onlyChanges) focusIndex = indices()[0] ?? 0;
   drawReview();
 }
-function redo() {
+let retryTarget;
+function targetAt(e,index) {
+  const pane = mode==="pdf" && tx("scroll1");
+  const p = e.parts[index];
+  const page = pane ? visiblePage(pane) : p.clips[1][0]?.page;
+  let region = p.clips[1].find(a=>a.page===page);
+  let source = p.source;
+  if (pane && pane.children.length) {
+    const node = pane.children[page-1];
+    const top = pointY(pane,{page,y:0});
+    const y = Math.max(0,(pane.scrollTop-top)/node.offsetHeight);
+    const end = Math.min(1,(pane.scrollTop+pane.clientHeight-top)/node.offsetHeight);
+    const candidates = e.parts.flatMap(part=>part.clips[1]
+      .filter(a=>a.page===page && a.end>y && a.y<end)
+      .map(a=>({part,a,distance:Math.abs(a.y-y)})));
+    const closest = candidates.sort((a,b)=>a.distance-b.distance)[0];
+    region = closest?.a || {page,x:0,y,w:1,h:end-y,end};
+    source = closest?.part.source;
+  }
+  return {version:rightId,page,region,source:source && {file:source.file,line:source.newLine,end:source.newEnd,block:source.block},
+    pdf:"/tex/pdf/"+rightId+"/0"+(page?"#page="+page:"")};
+}
+function redo(index=partIndex) {
+  retryTarget=targetAt(changes[focusIndex],index);
   const e = changes[focusIndex],
     prior = retries[e.id];
   showModal(
@@ -572,6 +961,7 @@ function cancelRetry() {
 function confirmRedo() {
   const e = changes[focusIndex];
   retries[e.id] = {
+    target: retryTarget,
     text: tx("redoText").value.trim(),
     base: tx("redoBase").value,
   };
@@ -580,7 +970,7 @@ function confirmRedo() {
   drawReview();
 }
 function groupIds() {
-  return [...new Set(data.patches.map((e) => e.id))];
+  return data.approvalIds ?? [...new Set(data.patches.flatMap((e) => e.groupIds || [e.id]))];
 }
 function reviewFooter() {
   if (data.proposal)
@@ -616,11 +1006,11 @@ function reviewFooter() {
     bar.innerHTML +=
       '<span class="stateFlag">' + statusOf(e) + "</span>" + decisionButtons(e);
   bar.innerHTML +=
-    '<span class="muted">已审 ' +
+    '<span class="muted">' + data.included.length + " 条批注 · 已审 " +
     count +
     " / " +
     ids.length +
-    " 组</span>" +
+    " 个独立审批单元</span>" +
     btn("放弃建议稿", "discard()", "danger") +
     btn("全部接受", "acceptAll()", "outline") +
     (Object.keys(retries).length
@@ -664,12 +1054,12 @@ async function publish() {
   if (!yes.length) return discard();
   const files = [
     ...new Set(
-      data.patches.filter((e) => yes.includes(e.id)).map((e) => e.file),
+      data.patches.filter((e) => (e.groupIds || [e.id]).some((id) => yes.includes(id))).map((e) => e.file),
     ),
   ];
   if (
     !confirm(
-      "将 " +
+      !files.length ? "接受答复并关闭相应批注？源码和版本保持不变。" : "将 " +
         yes.length +
         " 组修改应用到项目并保存新版本。拒绝项返回待处理。涉及新增、修改或删除以下文件：\n" +
         files.join("\n"),
@@ -706,6 +1096,7 @@ function moveEdit(i) {
   usePart(changes[i]);
   if (mode === "text") return drawReview();
   reviewFooter();
+  document.querySelectorAll(".comparePage").forEach(markPage);
   alignPanes();
 }
 function pointY(pane, a) {
@@ -726,8 +1117,7 @@ function alignPanes() {
     const pane = tx("scroll" + i),
       a = e.anchors[i];
     if (!pane || !a) continue;
-    pane.previousElementSibling.textContent =
-      (i ? "修改后" : "修改前") + "　·　第 " + a.page + " 页";
+    pageLabel(pane,i);
     const top = pointY(pane, a);
     if (top !== null) pane.scrollTop = top - 20;
   }
@@ -753,22 +1143,26 @@ function pairedTop(side, pane, other) {
   );
 }
 
+function visiblePage(pane) {
+  const y = pane.scrollTop + pane.clientHeight*.35;
+  let i=0, j=pane.children.length;
+  while(i+1<j) {
+    const mid=(i+j)>>1;
+    if(pane.children[mid].offsetTop-pane.firstElementChild.offsetTop<=y) i=mid;
+    else j=mid;
+  }
+  return i+1;
+}
+function pageLabel(pane,side) {
+  if (pane.labelFrame) return;
+  pane.labelFrame=requestAnimationFrame(()=>{
+    pane.labelFrame=0;
+    pane.previousElementSibling.textContent=(side?"修改后":"修改前")+"　·　第 "+
+      visiblePage(pane)+" / "+pane.children.length+" 页";
+  });
+}
 async function renderPair(seq) {
-  const pdf = await import("/tex/pdfjs/pdf.min.mjs");
-  pdf.GlobalWorkerOptions.workerSrc = "/tex/pdfjs/pdf.worker.min.mjs";
-  const docs = await Promise.all(
-    [leftId, rightId].map(
-      (id) =>
-        pdf.getDocument({
-          url: "/tex/pdf/" + id + "/0",
-          cMapUrl: "/tex/pdfjs/cmaps/",
-          cMapPacked: true,
-          standardFontDataUrl: "/tex/pdfjs/standard_fonts/",
-          wasmUrl: "/tex/pdfjs/wasm/",
-          isEvalSupported: false,
-        }).promise,
-    ),
-  );
+  const docs = await Promise.all([leftId,rightId].map(reviewDocument));
   if (seq !== renderSequence) return;
   const panes = [tx("scroll0"), tx("scroll1")];
   let last = -1;
@@ -777,7 +1171,9 @@ async function renderPair(seq) {
       for (const { target, isIntersecting } of entries)
         if (isIntersecting) {
           watcher.unobserve(target);
-          paintPage(target, docs[Number(target.dataset.side)], seq);
+          paintPage(target, docs[Number(target.dataset.side)], seq).catch(error=>{
+            if(seq===renderSequence) target.textContent="PDF 渲染失败 "+error.message;
+          });
         }
     },
     { rootMargin: "450px" },
@@ -795,7 +1191,9 @@ async function renderPair(seq) {
       pane.append(page);
       watcher.observe(page);
     }
+    pageLabel(pane,side);
     pane.onscroll = () => {
+      pageLabel(pane,side);
       if (performance.now() < muteScroll) return;
       if (!tx("sync")?.checked || last === side) {
         last = -1;
@@ -811,9 +1209,33 @@ async function renderPair(seq) {
   }
   scrollRefs = [
     ...syncPairs,
-    ...changes.map((e) => e.anchors).filter((pair) => pair.every(Boolean)),
+    ...changes.flatMap((e) => e.parts.map((p) => p.anchors)).filter((pair) => pair.every(Boolean)),
   ];
   alignPanes();
+}
+function markPage(el) {
+  const n = Number(el.dataset.page), side = Number(el.dataset.side);
+  el.querySelectorAll(".semantic").forEach((node) => node.remove());
+  const marks = new Map();
+  changes.forEach((e, i) => e.parts.forEach((part, j) => {
+    for (const a of part.clips[side]) {
+      if (a.page !== n) continue;
+      const key = [a.x, a.y, a.w, a.h].join(",");
+      const active = i === focusIndex && j === partIndex;
+      if (!marks.has(key) || active) marks.set(key, { a, active });
+    }
+  }));
+  for (const {a, active} of marks.values()) {
+    const node = document.createElement("div");
+    node.className = "highlight semantic" + (active ? " primaryMark" : "");
+    Object.assign(node.style, {
+      left: (a.x ?? 0) * 100 + "%", top: a.y * 100 + "%",
+      width: (a.w ?? 1) * 100 + "%", height: (a.h ?? a.end - a.y) * 100 + "%",
+    });
+    el.append(node);
+  }
+  if (!marks.size && cachedReview.pageChanges?.includes(n))
+    el.insertAdjacentHTML("beforeend", '<small class="semantic pageNotice">本页有变化 · 暂无局部定位</small>');
 }
 async function paintPage(el, doc, seq) {
   const n = Number(el.dataset.page),
@@ -824,31 +1246,12 @@ async function paintPage(el, doc, seq) {
   canvas.width = v.width;
   canvas.height = v.height;
   el.style.aspectRatio = v.width + "/" + v.height;
-  await p.render({ canvasContext: canvas.getContext("2d"), viewport: v })
-    .promise;
+  await reviewRender(p,{canvasContext:canvas.getContext("2d"),viewport:v});
   if (seq !== renderSequence) return;
   el.append(canvas);
   const side = Number(el.dataset.side);
-  if (
-    changes.some(
-      (e) =>
-        e.anchors.every(Boolean) && e.anchors[0].page !== e.anchors[1].page,
-    )
-  ) {
-    for (const e of changes) {
-      const a = e.anchors[side];
-      if (a?.page === n)
-        el.insertAdjacentHTML(
-          "beforeend",
-          '<div class="highlight" style="left:6%;width:88%;top:' +
-            a.y * 100 +
-            "%;height:" +
-            (a.end - a.y) * 100 +
-            '%"></div>',
-        );
-    }
-    return;
-  }
+  markPage(el);
+  if (!pixelDiff) return;
   const pair = tx("scroll" + (1 - side)).children[n - 1];
   if (!pair || !pair.querySelector("canvas")) return;
   const pixels = (node) => {

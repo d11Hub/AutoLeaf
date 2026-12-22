@@ -24,7 +24,9 @@ class RevisionDesk(Library):
         return self.cache[key]
 
     def available(self):
-        return self.records["history"] + ([self.records["proposal"]] if self.records["proposal"] else [])
+        return self.records["history"] + (
+            [self.records["proposal"]] if self.records["proposal"] else []
+        )
 
     def info(self):
         return dict(
@@ -61,6 +63,19 @@ class RevisionDesk(Library):
         code, packet = self.server_state.read_comments()
         ensure(code == 200 and packet["revision"] == revision, "批注清单已变化，请重新交接。")
         return packet["comments"]
+
+    def guard_comments(self, snapshot, live=None):
+        """An unchanged selected set survives unrelated inbox writes."""
+        code, inbox = live if live is not None else self.server_state.read_comments()
+        ensure(code == 200, "无法读取批注。")
+        guard = snapshot.get("commentGuard")
+        if guard is None:
+            ensure(inbox["revision"] == snapshot["revision"], "批注清单已变化，请重新交接。")
+        else:
+            notes = {c["comment_id"]: c for c in inbox["comments"]}
+            for cid, pair in guard.items():
+                ensure(pair == [notes.get(cid), self.records["receipts"].get(cid)], "所选批注已变化，请重新交接。")
+        return inbox
 
     def handoff(self, req):
         ensure(self.current and self.inputs() == self.current["files"], "请先编译当前稿。")
@@ -118,8 +133,21 @@ class RevisionDesk(Library):
                 if action == "apply":
                     with self.server_state._lock:
                         status, packet = self.server_state._read_comments_unlocked()
-                        ensure(status == 200 and packet["revision"] == p["revision"], "批注已变化，请重新生成建议。")
-                        stamp = f'v{len(self.records["history"])+1:02}'
+                        self.guard_comments(p, (status, packet))
+                        only_answers = p["files"] == self.current["files"] and p.get("responses")
+                        stamp = (
+                            self.current["label"]
+                            if only_answers
+                            else f'v{len(self.records["history"])+1:02}'
+                        )
+                        if only_answers:
+                            ensure(self.inputs() == self.current["files"], "源文件已改变，请重新核对。")
+                            self.records["receipts"].update(
+                                {cid: dict(result, label=stamp) for cid, result in p["results"].items()}
+                            )
+                            self.records["proposal"] = None
+                            write_json(self.db, self.records)
+                            return self.info()
                         self.publish(
                             p,
                             {
