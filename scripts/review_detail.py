@@ -859,7 +859,11 @@ def detail(desk, req, pair=None):
                 hint = edits[0] if edits and (len(edits) == 1 or group.get("patches")) else {}
                 missing = [e["patchId"] for e in edits if e.get("patchId")]
                 summary, shared = location_notes(missing, group, groups)
-                fallback_area = "本轮无变化" if not edits else ("局部位置待确认" if origin else "项目排版")
+                fallback_area = (
+                    "AI 核对答复"
+                    if response_only
+                    else ("本轮无变化" if not edits else ("局部位置待确认" if origin else "项目排版"))
+                )
                 if unchanged_in_round:
                     # Preserve readable area hint from group's files/patches in current proposal b.
                     b_patch = next(
