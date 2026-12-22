@@ -1,7 +1,7 @@
 # AutoLeaf
 
 <!-- downloads:start -->
-安装包累计下载 **38** 次　·　近 7 日新增 **38** 次
+📦 安装包累计下载 **38** 次　·　📈 近 7 日新增 **38** 次
 <!-- downloads:end -->
 
 **Vibe LaTeX Is All You Need.**

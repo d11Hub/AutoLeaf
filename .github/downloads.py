@@ -39,8 +39,8 @@ def main():
     history = [tuple(map(int, line.split())) for line in HISTORY.read_text().splitlines()]
     weekly = update(history, int(time.time()), total)
     for file, line in [
-        ("README.md", f"安装包累计下载 **{total:,}** 次　·　近 7 日新增 **{weekly:,}** 次"),
-        ("README.en.md", f"Package downloads **{total:,}**  ·  Last 7 days **{weekly:,}**"),
+        ("README.md", f"📦 安装包累计下载 **{total:,}** 次　·　📈 近 7 日新增 **{weekly:,}** 次"),
+        ("README.en.md", f"📦 Package downloads **{total:,}**  ·  📈 Last 7 days **{weekly:,}**"),
     ]:
         path = Path(file)
         new, count = BLOCK.subn(f"<!-- downloads:start -->\n{line}\n<!-- downloads:end -->", path.read_text(encoding="utf8"))

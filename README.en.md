@@ -1,7 +1,7 @@
 # AutoLeaf
 
 <!-- downloads:start -->
-Package downloads **38**  ·  Last 7 days **38**
+📦 Package downloads **38**  ·  📈 Last 7 days **38**
 <!-- downloads:end -->
 
 **Vibe LaTeX Is All You Need.**
