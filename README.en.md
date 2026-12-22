@@ -1,10 +1,10 @@
-# AutoLeaf
+<h1 align="center">AutoLeaf</h1>
+
+<p align="center"><strong>Vibe LaTeX Is All You Need.</strong></p>
 
 <!-- downloads:start -->
-📦 Package downloads **38**  ·  📈 Last 7 days **38**
+<h3 align="center">📦 Package downloads 38　｜　📈 Last 7 days 38</h3>
 <!-- downloads:end -->
-
-**Vibe LaTeX Is All You Need.**
 
 **Comment on the PDF. Let your current agent edit the LaTeX project.** Select a sentence to clarify a claim, or draw a box around three plots to stack them vertically. Review the rebuilt paper before you apply any edits.
 

@@ -39,11 +39,11 @@ def main():
     history = [tuple(map(int, line.split())) for line in HISTORY.read_text().splitlines()]
     weekly = update(history, int(time.time()), total)
     for file, line in [
-        ("README.md", f"📦 安装包累计下载 **{total:,}** 次　·　📈 近 7 日新增 **{weekly:,}** 次"),
-        ("README.en.md", f"📦 Package downloads **{total:,}**  ·  📈 Last 7 days **{weekly:,}**"),
+        ("README.md", f"📦 累计下载 {total:,} 次　｜　📈 近 7 日新增 {weekly:,} 次"),
+        ("README.en.md", f"📦 Package downloads {total:,}　｜　📈 Last 7 days {weekly:,}"),
     ]:
         path = Path(file)
-        new, count = BLOCK.subn(f"<!-- downloads:start -->\n{line}\n<!-- downloads:end -->", path.read_text(encoding="utf8"))
+        new, count = BLOCK.subn(f"<!-- downloads:start -->\n<h3 align=\"center\">{line}</h3>\n<!-- downloads:end -->", path.read_text(encoding="utf8"))
         if count != 1:
             raise SystemExit(f"Missing or duplicate counter in {file}")
         path.write_text(new, encoding="utf8", newline="\n")
@@ -52,4 +52,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-

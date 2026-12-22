@@ -1,10 +1,10 @@
-# AutoLeaf
+<h1 align="center">AutoLeaf</h1>
+
+<p align="center"><strong>Vibe LaTeX Is All You Need.</strong></p>
 
 <!-- downloads:start -->
-📦 安装包累计下载 **38** 次　·　📈 近 7 日新增 **38** 次
+<h3 align="center">📦 累计下载 38 次　｜　📈 近 7 日新增 38 次</h3>
 <!-- downloads:end -->
-
-**Vibe LaTeX Is All You Need.**
 
 **在 PDF 上批注，让你正在用的智能体改 LaTeX。** 选中一句话让它写得更具体，或者框住三张子图让它改成竖排。改完回到工作台看前后效果，决定哪些写回论文。
 
