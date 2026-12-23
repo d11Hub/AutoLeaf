@@ -3,7 +3,7 @@
 <p align="center"><strong>Vibe LaTeX Is All You Need.</strong></p>
 
 <!-- downloads:start -->
-<h3 align="center">📦 Downloads + clones 129　｜　📈 Last 7 days 129</h3>
+<h3 align="center">📦 Downloads + clones 135　｜　📈 Last 7 days 135</h3>
 <!-- downloads:end -->
 
 **Comment on the PDF. Let your current agent edit the LaTeX project.** Select a sentence to clarify a claim, or draw a box around three plots to stack them vertically. Review the rebuilt paper before you apply any edits.
