@@ -1,4 +1,4 @@
-name: Update download counts
+name: Update downloads and clones
 on:
   schedule:
     - cron: '3-58/5 * * * *'
@@ -25,16 +25,16 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: main
-      - name: Read package counts and update both READMEs
+      - name: Read package and clone counts and update both READMEs
         env:
           GH_TOKEN: ${{ github.token }}
+          TRAFFIC_TOKEN: ${{ secrets.AUTOLEAF_TRAFFIC_READ }}
         run: python3 .github/downloads.py
       - name: Save changed counters
         run: |
-          git add README.md README.en.md .github/downloads.tsv
+          git add README.md README.en.md .github/downloads.tsv .github/clones.tsv
           if git diff --cached --quiet; then exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "Refresh package download counts"
+          git commit -m "Refresh package downloads and clones"
           git push origin HEAD:main
-
