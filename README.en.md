@@ -4,8 +4,6 @@
 
 <!-- downloads:start -->
 <h3 align="center">📦 Downloads + clones 124　｜　📈 Last 7 days 124</h3>
-
-<p align="center"><sub>Package downloads and clones since 2026-12-22. Clones through 2026-12-22 (UTC).</sub></p>
 <!-- downloads:end -->
 
 **Comment on the PDF. Let your current agent edit the LaTeX project.** Select a sentence to clarify a claim, or draw a box around three plots to stack them vertically. Review the rebuilt paper before you apply any edits.
