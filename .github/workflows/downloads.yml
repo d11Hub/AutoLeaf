@@ -3,6 +3,11 @@ on:
   schedule:
     - cron: '3-58/5 * * * *'
   workflow_dispatch:
+    inputs:
+      daily_clones:
+        description: Daily UTC clone counts from GitHub Traffic (JSON)
+        required: false
+        type: string
   push:
     branches: [main]
     paths:
@@ -28,6 +33,7 @@ jobs:
       - name: Read package and clone counts and update both READMEs
         env:
           GH_TOKEN: ${{ github.token }}
+          DAILY_CLONES: ${{ inputs.daily_clones }}
           TRAFFIC_TOKEN: ${{ secrets.AUTOLEAF_TRAFFIC_READ }}
         run: python3 .github/downloads.py
       - name: Save changed counters

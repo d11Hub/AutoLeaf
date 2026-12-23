@@ -37,20 +37,33 @@ BASE = {910601012: 16, 910585054: 2}
 
 def clone_counts(today):
     days = dict(line.split() for line in CLONES.read_text().splitlines())
-    env = os.environ.copy()
-    if env.get("TRAFFIC_TOKEN"):
-        env["GH_TOKEN"] = env["TRAFFIC_TOKEN"]
-    result = subprocess.run(["gh", "api", "repos/d11Hub/AutoLeaf/traffic/clones"],
-                            env=env, stdout=subprocess.PIPE)
-    if result.returncode:
-        if not days:
-            raise SystemExit("No traffic baseline")
-        print("::warning::Clone data unavailable. Keeping counts through " + max(days))
+    incoming = os.environ.get("DAILY_CLONES")
+    if incoming:
+        counts = json.loads(incoming)
+        if not isinstance(counts, dict) or not 1 <= len(counts) <= 14:
+            raise ValueError("Invalid traffic snapshot")
+        for day, n in counts.items():
+            if (datetime.strptime(day, "%Y-%m-%d").date().isoformat() != day
+                    or type(n) is not int or n < 0):
+                raise ValueError("Invalid date or clone count")
+    elif os.environ.get("TRAFFIC_TOKEN") or not os.environ.get("GITHUB_ACTIONS"):
+        env = os.environ.copy()
+        if env.get("TRAFFIC_TOKEN"):
+            env["GH_TOKEN"] = env["TRAFFIC_TOKEN"]
+        result = subprocess.run(["gh", "api", "repos/d11Hub/AutoLeaf/traffic/clones"],
+                                env=env, stdout=subprocess.PIPE)
+        if result.returncode:
+            print("::warning::Traffic API unavailable. Using saved clone counts.")
+            counts = {}
+        else:
+            counts = {r["timestamp"][:10]: r["count"] for r in json.loads(result.stdout)["clones"]}
     else:
-        for row in json.loads(result.stdout)["clones"]:
-            date = row["timestamp"][:10]
-            if START <= date < today.isoformat():
-                days[date] = str(row["count"])
+        counts = {}
+    for day, n in counts.items():
+        if START <= day < today.isoformat():
+            days[day] = str(n)
+    if days and max(days) < (today - timedelta(days=2)).isoformat():
+        print("::warning::Last clone update through " + max(days))
     if not days:
         raise SystemExit("No completed day available")
     CLONES.write_text("".join(f"{d}\t{days[d]}\n" for d in sorted(days)), newline="\n")
