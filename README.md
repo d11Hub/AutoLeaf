@@ -3,7 +3,7 @@
 <p align="center"><strong>Vibe LaTeX Is All You Need.</strong></p>
 
 <!-- downloads:start -->
-<h3 align="center">📦 仓库累计获取 152 次　｜　📈 近 7 日新增 152 次</h3>
+<h3 align="center">📦 仓库累计获取 156 次　｜　📈 近 7 日新增 156 次</h3>
 <!-- downloads:end -->
 
 **在 PDF 上批注，让你正在用的智能体改 LaTeX。** 选中一句话让它写得更具体，或者框住三张子图让它改成竖排。改完回到工作台看前后效果，决定哪些写回论文。
