@@ -365,7 +365,36 @@ def _layout_page_sig(page_elem):
     return digest("\x1f".join(parts).encode())
 
 
+def _candidate_pages(desk, versions, layouts):
+    pages = list(map(len, layouts))
+    total = max(pages)
+    common = min(pages)
+    if total <= 12:
+        return list(range(1, total + 1))
+    # Prefilter large PDFs by fast XML layout digest + pages whose embedded media changed.
+    cand_set = set(range(common + 1, total + 1))
+    for n in range(1, common + 1):
+        if _layout_page_sig(layouts[0][n - 1]) != _layout_page_sig(layouts[1][n - 1]):
+            cand_set.add(n)
+    changed_media = {
+        f
+        for f in set(versions[0]["files"]) | set(versions[1]["files"])
+        if versions[0]["files"].get(f) != versions[1]["files"].get(f)
+        and Path(f).suffix.lower() in {".pdf", ".png", ".jpg", ".jpeg", ".eps", ".webp"}
+    }
+    if changed_media:
+        from review_detail import blocks as review_blocks
+
+        for rec in versions:
+            for row in review_blocks(desk, rec):
+                if row.get("float", {}).get("assets", set()) & changed_media:
+                    for loc in row.get("location", []):
+                        cand_set.add(loc["page"])
+    return sorted(cand_set)
+
+
 def audit(desk, record, *, scan_pages=True):
+    """Compare compiled layouts and diagnostics against the current version."""
     from quality import summarize, layout_pages
 
     versions = [desk.current, record]
@@ -374,32 +403,8 @@ def audit(desk, record, *, scan_pages=True):
     ensure(all(pages), "无法读取 PDF 页数。")
     changed = []
     if scan_pages:
-        total = max(pages)
         common = min(pages)
-        if total <= 12:
-            candidates = list(range(1, total + 1))
-        else:
-            # Prefilter large PDFs by fast XML layout digest + pages whose embedded media changed.
-            cand_set = set(range(common + 1, total + 1))
-            for n in range(1, common + 1):
-                if _layout_page_sig(layouts[0][n - 1]) != _layout_page_sig(layouts[1][n - 1]):
-                    cand_set.add(n)
-            changed_media = {
-                f
-                for f in set(versions[0]["files"]) | set(versions[1]["files"])
-                if versions[0]["files"].get(f) != versions[1]["files"].get(f)
-                and Path(f).suffix.lower() in {".pdf", ".png", ".jpg", ".jpeg", ".eps", ".webp"}
-            }
-            if changed_media:
-                from review_detail import blocks as review_blocks
-
-                for rec in versions:
-                    for row in review_blocks(desk, rec):
-                        if row.get("float", {}).get("assets", set()) & changed_media:
-                            for loc in row.get("location", []):
-                                cand_set.add(loc["page"])
-            candidates = sorted(cand_set)
-        for n in candidates:
+        for n in _candidate_pages(desk, versions, layouts):
             if n <= common:
                 hashes = [page_hash(pdf_path(desk, r), n) for r in versions]
                 ensure(all(hashes), "PDF 渲染失败。")
@@ -464,7 +469,16 @@ def evidence(desk, records, everything=False, *, scan_pages=False):
     files = {}
     chosen = bands if everything else bands[:6]
     overview = []
-    rendered = range(1, max(sizes) + 1) if scan_pages else sorted(set(pages) | {b[0] for b in chosen})
+    if scan_pages:
+        if max(sizes) <= 12:
+            rendered = list(range(1, max(sizes) + 1))
+        else:
+            from quality import layout_pages
+
+            layouts = [layout_pages(desk, r) for r in records]
+            rendered = sorted(set(_candidate_pages(desk, records, layouts)) | {b[0] for b in chosen})
+    else:
+        rendered = sorted(set(pages) | {b[0] for b in chosen})
     for page in rendered:
         pair = [
             raster(pdf_path(desk, record), page) if page <= sizes[side] else None
@@ -472,7 +486,7 @@ def evidence(desk, records, everything=False, *, scan_pages=False):
         ]
         if scan_pages:
             checksums = [(im[0], im[1], digest(im[2])) if im else None for im in pair]
-            if checksums[0] != checksums[1]:
+            if checksums[0] != checksums[1] and page not in pages:
                 pages.append(page)
         if page in pages:
             overview.extend(pair_rows(pair, 0, 1, step=4, width=450))
