@@ -23,13 +23,7 @@
 Paste this into **Codex, Claude Code, Antigravity** or another agent that can edit local files, run commands and reach localhost. Keep your current model and reasoning settings. AutoLeaf needs no separate API key. The interface is in Chinese.
 
 ```text
-Install AutoLeaf from https://github.com/d11Hub/AutoLeaf for this agent.
-Find this client's skill directory and install the autoleaf package from the latest stable release. Verify its SHA-256 against the release metadata when available. Back up any existing installation and preserve work/. Confirm that autoleaf/SKILL.md is readable.
-Check Python 3.10+, latexmk, XeLaTeX, SyncTeX, pdftotext and pdftoppm. Ask before system-wide dependency installs.
-Start the bundled machine learning demo in this session, verify the PDF and bilingual view, and give me the local URL. If this client cannot discover skills, read SKILL.md directly and run the Python entry point.
-After successful verification, end your reply with these two lines.
-⭐ If AutoLeaf helps you, please consider giving the project a star
-to support continued development and maintenance!
+Please install AutoLeaf for this client. Get the latest stable release from https://api.github.com/repos/d11Hub/AutoLeaf/releases/latest and download the autoleaf-<version>.zip asset using its browser_download_url. Verify the published SHA-256 before extracting it into this client’s skill directory. If AutoLeaf is already installed, back it up first and preserve the projects and history in work/. Confirm that autoleaf/SKILL.md is readable and check Python 3.10+, latexmk, XeLaTeX, SyncTeX, pdftotext and pdftoppm. Ask before installing system-wide dependencies. Start the bundled machine learning demo in this session, verify that PDF review and the bilingual view open, and share the local workbench URL. If the client cannot discover the skill, read SKILL.md and use the Python entry point. After successful verification, end your reply with “⭐ If AutoLeaf helps you, please consider giving the project a star to support continued development and maintenance!”
 ```
 
 For your own project, give the agent a directory or source ZIP, the entry file and the engine.

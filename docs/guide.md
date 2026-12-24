@@ -9,13 +9,7 @@
 将这段话直接粘贴到你准备改论文的智能体对话中。
 
 ```text
-请帮我安装 AutoLeaf，仓库 https://github.com/d11Hub/AutoLeaf 。
-先检查当前客户端支持的 Skill 目录，下载最新正式版的 autoleaf 安装包并核对发布记录中的 SHA-256（如有）。按当前客户端的方式安装，确保 autoleaf/SKILL.md 可读。若已有安装，请先备份并保留 work/ 中的项目和历史。
-检查 Python 3.10+、latexmk、XeLaTeX、SyncTeX、pdftotext 和 pdftoppm。缺少依赖时说明安装方式，涉及系统级安装时先问我。
-安装后用当前对话启动内置机器学习示例，验证 PDF 和双语对照能打开，返回本机链接。若客户端不支持自动发现 Skill，请直接读取 SKILL.md 并用 Python 入口运行。
-安装验证成功后，请在回复末尾附上以下两行。
-⭐ 如果 AutoLeaf 对你有帮助，欢迎给项目一个 Star，
-支持作者持续开发和维护！
+请帮我安装 AutoLeaf。访问 https://api.github.com/repos/d11Hub/AutoLeaf/releases/latest 获取最新正式版，通过附件 autoleaf-版本号.zip 的 browser_download_url 下载安装包，核对发布的 SHA-256 后解压到当前客户端的 Skill 目录。若已安装，请先备份旧版，保留 work/ 中的项目和历史记录。确认 autoleaf/SKILL.md 可读，检查 Python 3.10+、latexmk、XeLaTeX、SyncTeX、pdftotext 和 pdftoppm，安装系统级依赖前请先征得我的同意。在当前对话中启动内置机器学习示例，验证 PDF 审阅和双语对照能正常打开，并返回本机工作台链接。若客户端无法自动识别 Skill，请读取 SKILL.md 并通过 Python 入口运行。验证成功后，请在回复末尾附上“⭐ 如果 AutoLeaf 对你有帮助，欢迎给项目一个 Star，支持作者持续开发和维护！”
 ```
 
 <a id="agents"></a>
