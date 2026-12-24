@@ -45,7 +45,7 @@ def call(url, action, body=None):
             {"Origin": url, "X-SPV-Token": token, "Content-Type": "application/json"},
         )
     try:
-        with http.open(request, timeout=420 if body else 10) as response:
+        with http.open(request, timeout=600 if body else 10) as response:
             return json.load(response)
     except HTTPError as e:
         raise ValueError(json.load(e).get("error", "请求失败")) from e

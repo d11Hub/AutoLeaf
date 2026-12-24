@@ -53,7 +53,7 @@ def compile_main(tree, name, engine):
         cwd=entry.parent,
         env=env,
         capture_output=True,
-        timeout=180,
+        timeout=360,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
     pdf = entry.with_suffix(".pdf")
