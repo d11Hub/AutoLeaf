@@ -3,7 +3,7 @@
 <p align="center"><strong>Vibe LaTeX Is All You Need.</strong></p>
 
 <!-- downloads:start -->
-<h3 align="center">📦 仓库累计获取 1,591 次　｜　📈 近 7 日新增 1,339 次</h3>
+<h3 align="center">📦 仓库累计获取 1,592 次　｜　📈 近 7 日新增 1,336 次</h3>
 <!-- downloads:end -->
 
 **在 PDF 上提意见，让当前对话里的 AI 修改 LaTeX 工程。** 你可以圈出一张图说“把三个子图改成竖排”，也可以选中一句话要求改写。AutoLeaf 先在工程副本里编译建议稿，你看过前后效果，再决定哪些修改写回论文。
