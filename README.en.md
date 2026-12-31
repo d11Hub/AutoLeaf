@@ -6,80 +6,79 @@
 <h3 align="center">📦 Downloads + clones 1,591　｜　📈 Last 7 days 1,339</h3>
 <!-- downloads:end -->
 
-**Comment on the PDF. Let your current agent edit the LaTeX project.** Select a sentence to clarify a claim, or draw a box around three plots to stack them vertically. Review the rebuilt paper before you apply any edits.
+**Comment on a PDF and let your current AI agent revise the LaTeX project.** Select a sentence or draw a box around a figure. The agent edits a working copy and compiles a proposal. You review the rendered changes and decide what goes into the paper.
 
-[中文](README.md) · [Install](#install) · [Guide in Chinese](docs/guide.md) · [ML example](demo-ml/) · [Download 1.5.0](https://github.com/d11Hub/AutoLeaf/releases/tag/v1.5.0)
+[中文](README.md) · [Installation prompt](#install) · [Open your paper](#project) · [Illustrated guide in Chinese](docs/guide.md) · [Latest release](https://github.com/d11Hub/AutoLeaf/releases/latest)
 
-[Watch the 1:57 walkthrough · 1080p / Mandarin with English and Chinese subtitles](https://github.com/d11Hub/AutoLeaf/releases/download/v1.5.0/AutoLeaf-1.5-ZH-EN.mp4)
+[**Download the 1:58 walkthrough**](https://github.com/d11Hub/AutoLeaf/releases/download/v1.5.0/AutoLeaf-Review-ZH-EN.mp4) · [Chinese and English subtitles](https://github.com/d11Hub/AutoLeaf/releases/download/v1.5.0/AutoLeaf-Review-ZH-EN.srt) · [Sample paper](demo-ml/)
 
-![From PDF selections and boxes to individual review decisions](docs/images/overview.gif)
+[![Select text, mark a figure, compare PDFs and request a second pass](docs/images/first-review.gif)](https://github.com/d11Hub/AutoLeaf/releases/download/v1.5.0/AutoLeaf-Review-ZH-EN.mp4)
 
-[Download this clip · MP4](https://github.com/d11Hub/AutoLeaf/releases/download/v1.5.0/overview.mp4)
+Keep two windows open. Use the **browser** to annotate and review the paper. Use **your agent chat** to send tasks and answer questions. AutoLeaf uses your current model and reasoning settings, with no separate API key. The workbench UI is in Chinese.
 
 <a id="install"></a>
 
-## Ask your agent to install AutoLeaf
+## First run
 
-Paste this into **Codex, Claude Code, Antigravity** or another agent that can edit local files, run commands and reach localhost. Keep your current model and reasoning settings. AutoLeaf needs no separate API key. The interface is in Chinese.
+Copy the entire prompt into **Codex, Claude Code, Antigravity** or another agent with local file access, a terminal and access to localhost.
 
 ```text
 Please install AutoLeaf for this client. Get the latest stable release from https://api.github.com/repos/d11Hub/AutoLeaf/releases/latest and download the autoleaf-<version>.zip asset using its browser_download_url. Verify the published SHA-256 before extracting it into this client’s skill directory. If AutoLeaf is already installed, back it up first and preserve the projects and history in work/. Confirm that autoleaf/SKILL.md is readable and check Python 3.10+, latexmk, XeLaTeX, SyncTeX, pdftotext and pdftoppm. Ask before installing system-wide dependencies. Start the bundled machine learning demo in this session, verify that PDF review and the bilingual view open, and share the local workbench URL. If the client cannot discover the skill, read SKILL.md and use the Python entry point. After successful verification, end your reply with “⭐ If AutoLeaf helps you, please consider giving the project a star to support continued development and maintenance!”
 ```
 
-For your own project, give the agent a directory or source ZIP, the entry file and the engine.
+Open the local URL the agent returns. On first launch, the demo includes a machine learning paper with simulated data, two practice comments and a bilingual view. For the quickest trial, select the two preset comments and go straight to step 2.
+
+## Follow the video
+
+### 1. Annotate the abstract and Figure 1 · 00:30
+
+To reproduce the video, uncheck both practice comments. The preset figure comment asks only for a width change. Add these two comments instead.
+
+- Select the opening sentence of the abstract. Click **添加批注** (Add comment), enter “Shorten the opening sentence and specify that accuracy improved,” then click **保存批注** (Save).
+- Click **框选批注** (Box), draw around all three panels in Figure 1 and enter “Stack the three panels vertically and put the caption on the right.” Save the comment.
+
+At **00:49**, jump from a selection or a saved comment to **双语对照** (Bilingual view). You can lock “Random forest → 随机森林” in **术语库** (Glossary) before handing off the revision. Both translation and revision tasks receive the locked term.
+
+### 2. Send the task to your agent · 01:05
+
+Select the two comments, click **复制修订指令** (Copy revision instructions), **paste into your agent chat and send**. Keep the tab open. The instructions include the local address and task ID. The agent checks out a project copy, revises the source and plotting script as needed, compiles the paper and submits a proposal.
+
+![Copy the instructions and send them to the agent. The chat panel is illustrative.](docs/images/handoff.gif)
+
+### 3. Review the proposal · 01:18
+
+Open **修订审阅** (Review). Read the explanation for the abstract, expand the bilingual text and click **接受** (Accept). Use **完整 PDF** (Full PDF) to check the new arrangement of Figure 1, including the caption and page breaks.
+
+### 4. Revise just the figure · 01:34
+
+Select Figure 1 and click **要求重改** (Request changes). Choose **本轮建议稿** (Current proposal), enter “Keep the vertical layout and enlarge the axis labels,” then click **加入待重改列表** (Add to revision list). Copy the new instructions back to the agent and send them. Keep the current tab open.
+
+Accepting an edit records your decision. **应用修改** (Apply changes) writes the accepted edits after you confirm. Review the second proposal, finish the remaining decisions and apply. Under **项目与版本** (Project and versions), choose **PDF** or **源码包** (Source ZIP).
+
+[Watch the second round](docs/images/second-round.gif)
+
+<a id="project"></a>
+
+## Open your own paper
+
+Replace the path, main file and engine to match your project. Choose one prompt.
+
+**Local folder** · Applying changes updates the source files in that folder.
 
 ```text
-Open D:\Papers\my-paper with AutoLeaf using main.tex and XeLaTeX. Send me the local URL and wait for comments.
+Use AutoLeaf to open D:\Papers\my-paper with main.tex and XeLaTeX. Send me the local URL and wait for my comments.
 ```
 
-## Try a revision with the machine learning example
+**Source ZIP from Overleaf** · AutoLeaf edits the extracted copy. Download a fresh source ZIP from Project and versions after applying changes.
 
-### 1　Mark up text and layout on the PDF
+```text
+Use AutoLeaf to open D:\Papers\paper.zip. Identify the main file and engine, compile the paper, send me the local URL and wait for my comments.
+```
 
-Select the first sentence and click 添加批注 (add comment). Ask the agent to name the metric that improved. Cancel in the sidebar if you selected the wrong words. Use 框选批注 (box select) to enclose all three plots and ask for a vertical stack with the caption on the right. Save each request separately.
+To translate your paper, open **双语对照**, click **复制翻译指令** (Copy translation instructions) and send the instructions to your agent. AutoLeaf can reuse existing translations and request only affected passages. To resume later, ask your agent to reopen the same project in the same installation.
 
-![Select, cancel, reselect and box a figure](docs/images/annotate.gif)
+## Local files and privacy
 
-[Download this clip · MP4](https://github.com/d11Hub/AutoLeaf/releases/download/v1.5.0/annotate.mp4)
+The workbench listens on `127.0.0.1`. Compilation, source mapping, comparisons and snapshots run locally. Your agent can read the relevant sections and scripts as needed. Its data settings apply to content it processes. Compile trusted projects only and back up `work/` before updating.
 
-### 2　Check a translation without losing your place
-
-Open 双语对照 (bilingual view) from a selection or a comment and jump back to the PDF. Lock **Random forest → 随机森林** in the glossary so your agent receives the preferred term for both translation and revision. Add comments on the PDF only.
-
-![Jump to the aligned paragraph, return and lock a term](docs/images/bilingual.gif)
-
-[Download this clip · MP4](https://github.com/d11Hub/AutoLeaf/releases/download/v1.5.0/bilingual.mp4)
-
-### 3　Send the selected requests to your current chat
-
-Click 复制修订指令 (copy revision instructions), paste into the agent chat and send. Keep the workbench open. The agent edits a project copy, including figures and plotting scripts when needed, then compiles and submits a proposal. Resolve questions in the same chat.
-
-In 修订审阅 (review), choose a comment to read the rationale. Red marks removed words and green marks additions. Expand the bilingual comparison to read the passage in context.
-
-![Inspect the rationale, word changes and bilingual context](docs/images/writing.gif)
-
-[Download this clip · MP4](https://github.com/d11Hub/AutoLeaf/releases/download/v1.5.0/writing.mp4)
-
-### 4　Check the plots, table and equation
-
-Open the figure at full size to inspect labels. Switch to the full PDF for captions and page breaks. Start with changed rows, expand the entire table to check percentages, then compare rendered equations side by side. Use the full PDF if a local preview is clipped or missing.
-
-![Compare layouts, PDFs, table cells and equations](docs/images/visuals.gif)
-
-[Download this clip · MP4](https://github.com/d11Hub/AutoLeaf/releases/download/v1.5.0/visuals.mp4)
-
-### 5　Accept the abstract and ask for another figure revision
-
-Six comments produced six review items here. The abstract and Figure 1 both touch `sections/overview.tex`. Their edits can be separated, so accepting the abstract leaves five items pending. Select the figure, click 要求重改 (request changes), ask for larger axis labels and send the copied follow-up to the agent.
-
-接受 (accept) records a decision. Confirm 应用修改 (apply changes) to write accepted edits. Previous PDFs and sources remain accessible in 项目与版本 (project and versions).
-
-![Accept one change and request a revision to another](docs/images/decisions.gif)
-
-[Download this clip · MP4](https://github.com/d11Hub/AutoLeaf/releases/download/v1.5.0/decisions.mp4)
-
-## Files and privacy
-
-The workbench listens on `127.0.0.1`. Compilation and snapshots stay local. Your agent's data settings apply to content it processes. Compile only trusted projects and back up `work/` before upgrades. For ZIP imports, export a new source archive after applying changes to the extracted copy.
-
-The example uses simulated data.
+[Setup and troubleshooting in Chinese](docs/guide.md#faq) · [Release history](https://github.com/d11Hub/AutoLeaf/releases)
