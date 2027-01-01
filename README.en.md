@@ -3,7 +3,7 @@
 <p align="center"><strong>Vibe LaTeX Is All You Need.</strong></p>
 
 <!-- downloads:start -->
-<h3 align="center">📦 Downloads + clones 1,707　｜　📈 Last 7 days 1,353</h3>
+<h3 align="center">📦 Downloads + clones 1,707　｜　📈 Last 7 days 1,333</h3>
 <!-- downloads:end -->
 
 **Comment on a PDF and let your current AI agent revise the LaTeX project.** Select a sentence or draw a box around a figure. The agent edits a working copy and compiles a proposal. You review the rendered changes and decide what goes into the paper.
